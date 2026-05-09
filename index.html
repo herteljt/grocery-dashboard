@@ -46,10 +46,30 @@ tr:last-child td{border-bottom:none}
 .upload-status.err{color:#D85A30}
 .drop-target{border:2px dashed #ddd;border-radius:8px;padding:12px 20px;font-size:12px;color:#aaa;cursor:pointer;transition:border-color .2s}
 .drop-target:hover,.drop-target.over{border-color:#378ADD;color:#378ADD}
+
+#gate{position:fixed;inset:0;background:#f5f5f3;display:flex;align-items:center;justify-content:center;z-index:9999}
+#gate.hidden{display:none}
+.gate-box{background:#fff;border:1px solid #e8e8e6;border-radius:12px;padding:2rem 2.5rem;width:320px;text-align:center}
+.gate-box h2{font-size:16px;font-weight:500;margin-bottom:0.5rem}
+.gate-box p{font-size:12px;color:#aaa;margin-bottom:1.5rem}
+.gate-box input{width:100%;padding:8px 12px;border:1px solid #ddd;border-radius:6px;font-size:14px;margin-bottom:0.75rem;text-align:center;letter-spacing:2px}
+.gate-box input:focus{outline:none;border-color:#378ADD}
+.gate-box button{width:100%;padding:8px;background:#378ADD;color:#fff;border:none;border-radius:6px;font-size:13px;cursor:pointer;font-weight:500}
+.gate-box button:hover{background:#185FA5}
+.gate-err{font-size:12px;color:#D85A30;margin-top:0.5rem;min-height:16px}
 </style>
 </head>
 <body>
 
+<div id="gate">
+  <div class="gate-box">
+    <h2>Grocery Dashboard</h2>
+    <p>Enter the password to continue</p>
+    <input type="password" id="gate-input" placeholder="Password" onkeydown="if(event.key==='Enter')checkPassword()">
+    <button onclick="checkPassword()">Enter</button>
+    <div class="gate-err" id="gate-err"></div>
+  </div>
+</div>
 <div class="upload-bar">
   <div class="drop-target" id="drop-zone" onclick="document.getElementById('csv-input').click()">
     Drop CSV export here, or click to browse
@@ -58,7 +78,7 @@ tr:last-child td{border-bottom:none}
   <span id="upload-status" class="upload-status" style="display:none"></span>
   <span style="font-size:11px;color:#bbb;margin-left:auto">Export from Google Sheets: File → Download → CSV. Dashboard rebuilds automatically.</span>
 </div>
-<h1>Grocery spending dashboard <span style="font-size:12px;font-weight:400;color:#aaa;margin-left:8px">v1.10</span></h1>
+<h1>Grocery spending dashboard <span style="font-size:12px;font-weight:400;color:#aaa;margin-left:8px">v1.11</span></h1>
 <div class="tabs">
   <button class="tab on" onclick="sw('ov',this)">Overview</button>
   <button class="tab" onclick="sw('st',this)">Store Analysis</button>
@@ -1124,6 +1144,44 @@ function rebuildData(csvText) {
     }
   };
 }
+
+
+
+// ── Password gate ─────────────────────────────────────────────────────
+const PW_HASH = '6d220494';
+
+function hashString(str) {
+  // Simple djb2 hash — not cryptographic, just obscures the plaintext
+  let hash = 5381;
+  for (let i = 0; i < str.length; i++) {
+    hash = ((hash << 5) + hash) ^ str.charCodeAt(i);
+    hash = hash & 0xFFFFFFFF;
+  }
+  return hash.toString(16);
+}
+
+function checkPassword() {
+  const val = document.getElementById('gate-input').value;
+  if (hashString(val) === PW_HASH) {
+    sessionStorage.setItem('gauth', PW_HASH);
+    document.getElementById('gate').classList.add('hidden');
+    document.getElementById('gate-err').textContent = '';
+  } else {
+    document.getElementById('gate-err').textContent = 'Incorrect password';
+    document.getElementById('gate-input').value = '';
+    document.getElementById('gate-input').focus();
+  }
+}
+
+// Check session on load
+(function() {
+  if (sessionStorage.getItem('gauth') === PW_HASH) {
+    document.getElementById('gate').classList.add('hidden');
+  } else {
+    // Delay focus slightly so the element is rendered
+    setTimeout(() => document.getElementById('gate-input').focus(), 50);
+  }
+})();
 
 </script>
 </body>
