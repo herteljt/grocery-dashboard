@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grocery Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+// Global Chart.js defaults: never skip tick labels
+Chart.defaults.scale.ticks.autoSkip = false;
+Chart.defaults.scale.ticks.maxRotation = 45;
+Chart.defaults.scale.ticks.minRotation = 0;
+</script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f5f5f3;color:#1a1a18;font-size:14px;padding:20px}
+h1{font-size:18px;font-weight:500;margin-bottom:1.5rem}
+.tabs{display:flex;border-bottom:1px solid #ddd;margin-bottom:1.5rem;background:#fff;border-radius:8px 8px 0 0;padding:0 12px;flex-wrap:wrap}
+.tab{padding:10px 14px;font-size:13px;cursor:pointer;border:none;background:transparent;color:#888;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tab.on{color:#1a1a18;border-bottom-color:#378ADD;font-weight:500}
+.panel{display:none}.panel.on{display:block}
+.card{background:#fff;border-radius:8px;padding:1.25rem;margin-bottom:1rem;border:1px solid #e8e8e6}
+.mg{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:1.5rem}
+.mc{background:#f5f5f3;border-radius:8px;padding:.75rem 1rem}
+.ml{font-size:11px;color:#888;margin:0 0 4px}
+.mv{font-size:20px;font-weight:500;margin:0}
+.ms{font-size:11px;color:#aaa;margin:2px 0 0}
+.fr{display:flex;gap:8px;margin-bottom:1rem;flex-wrap:wrap;align-items:center}
+.fr label{font-size:12px;color:#888}
+select{font-size:12px;padding:4px 8px;border:1px solid #ddd;border-radius:4px;background:#fff;cursor:pointer}
+.lg{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:8px;font-size:12px;color:#888}
+.yr-badge{position:absolute;top:8px;right:8px;background:#f0f0ee;border:1px solid #ddd;border-radius:6px;padding:4px 10px;font-size:12px;color:#555;font-weight:500}
+.ch-wrap{position:relative}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;padding:6px 8px;color:#888;font-weight:500;border-bottom:1px solid #eee}
+td{padding:5px 8px;border-bottom:1px solid #f0f0ee}
+tr:last-child td{border-bottom:none}
+.sec-label{font-size:11px;color:#888;margin-bottom:8px;font-weight:500}
+.cb-group{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:1rem}
+.cb-item{display:flex;align-items:center;font-size:12px;color:#555;background:#f5f5f3;padding:3px 8px;border-radius:4px;cursor:pointer;border:1px solid #e0e0de}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+
+.upload-bar{background:#fff;border:1px solid #e8e8e6;border-radius:8px;padding:12px 16px;margin-bottom:1.5rem;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.upload-bar label{font-size:12px;color:#888}
+.upload-status{font-size:12px;color:#1D9E75;font-weight:500}
+.upload-status.err{color:#D85A30}
+.drop-target{border:2px dashed #ddd;border-radius:8px;padding:12px 20px;font-size:12px;color:#aaa;cursor:pointer;transition:border-color .2s}
+.drop-target:hover,.drop-target.over{border-color:#378ADD;color:#378ADD}
+</style>
+</head>
+<body>
+
+<div class="upload-bar">
+  <div class="drop-target" id="drop-zone" onclick="document.getElementById('csv-input').click()">
+    Drop CSV export here, or click to browse
+  </div>
+  <input type="file" id="csv-input" accept=".csv" style="display:none" onchange="loadCSV(this.files[0])">
+  <span id="upload-status" class="upload-status" style="display:none"></span>
+  <span style="font-size:11px;color:#bbb;margin-left:auto">Export from Google Sheets: File → Download → CSV. Dashboard rebuilds automatically.</span>
+</div>
+<h1>Grocery spending dashboard <span style="font-size:12px;font-weight:400;color:#aaa;margin-left:8px">v1.10</span></h1>
+<div class="tabs">
+  <button class="tab on" onclick="sw('ov',this)">Overview</button>
+  <button class="tab" onclick="sw('st',this)">Store Analysis</button>
+  <button class="tab" onclick="sw('cpi',this)">Cost per item</button>
+  <button class="tab" onclick="sw('tr',this)">Trends</button>
+  <button class="tab" onclick="sw('fd',this)">Food Categories</button>
+  <button class="tab" onclick="sw('o4',this)">Items over $4</button>
+  <button class="tab" onclick="sw('tp',this)">All trips</button>
+</div>
+
+<!-- OVERVIEW -->
+<div id="p-ov" class="panel on">
+  <div class="fr">
+    <label>Year</label>
+    <select id="ov-yr" onchange="renderOv()">
+      <option value="all">All time</option>
+      <option value="2023">2023</option><option value="2024">2024</option>
+      <option value="2025">2025</option><option value="2026">2026</option>
+    </select>
+  </div>
+  <div class="mg" id="ov-m"></div>
+  <div class="card ch-wrap">
+    <div id="ov-yr-badge" class="yr-badge">All years</div>
+    <div class="lg" id="ov-lg"></div>
+    <div style="position:relative;width:100%;height:300px"><canvas id="ov-c" role="img" aria-label="Monthly spend by store"></canvas></div>
+  </div>
+  <div class="card">
+    <div class="sec-label">Spend share by store (all time)</div>
+    <div style="position:relative;width:100%;height:280px"><canvas id="ov-pie" role="img" aria-label="Spend share pie chart"></canvas></div>
+  </div>
+</div>
+
+<!-- BY STORE -->
+<div id="p-st" class="panel">
+  <div class="fr">
+    <label>Year</label>
+    <select id="st-yr" onchange="renderSt()">
+      <option value="all">All time</option>
+      <option value="2023">2023</option><option value="2024">2024</option>
+      <option value="2025">2025</option><option value="2026">2026</option>
+    </select>
+  </div>
+  <div class="mg" id="st-m"></div>
+  <div class="two-col">
+    <div class="card">
+      <div class="sec-label">Total spend by store ($)</div>
+      <div style="position:relative;width:100%;height:320px"><canvas id="st-s" role="img" aria-label="Total spend by store"></canvas></div>
+    </div>
+    <div class="card">
+      <div class="sec-label">Spend share</div>
+      <div style="position:relative;width:100%;height:320px"><canvas id="st-pie" role="img" aria-label="Spend share pie"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- COST PER ITEM -->
+<div id="p-cpi" class="panel">
+  <div class="fr">
+    <label>Year</label>
+    <select id="cpi-yr" onchange="renderCpi()">
+      <option value="all">All time</option>
+      <option value="2023">2023</option><option value="2024">2024</option>
+      <option value="2025">2025</option><option value="2026">2026</option>
+    </select>
+  </div>
+  <div class="card">
+    <div class="sec-label">Avg cost per item — trips and item counts shown above each bar</div>
+    <div style="position:relative;width:100%;height:340px"><canvas id="cpi-c" role="img" aria-label="Cost per item"></canvas></div>
+  </div>
+  <div class="card" id="cpi-detail"></div>
+</div>
+
+<!-- TRENDS -->
+<div id="p-tr" class="panel">
+  <div class="fr">
+    <label>Metric</label>
+    <select id="tr-m" onchange="renderTr()">
+      <option value="cpi">Avg cost/item (overall)</option>
+      <option value="spend">Avg trip spend</option>
+      <option value="items">Avg items/trip</option>
+      <option value="cpi_store">Cost/item by store</option>
+    </select>
+    <label style="margin-left:8px">Overlays</label>
+    <label class="cb-item"><input type="checkbox" id="tr-show-raw" checked onchange="renderTr()"> Monthly</label>
+    <label class="cb-item"><input type="checkbox" id="tr-show-roll" checked onchange="renderTr()"> Rolling avgs (3/4/6)</label>
+    <label class="cb-item"><input type="checkbox" id="tr-show-reg" onchange="renderTr()"> Linear trend</label>
+    <label class="cb-item"><input type="checkbox" id="tr-show-sin" onchange="renderTr()"> Sinusoidal fit</label>
+  </div>
+  <div id="tr-store-filters" class="cb-group" style="display:none"></div>
+  <div class="lg" id="tr-lg"></div>
+  <div class="card ch-wrap">
+    <div style="position:relative;width:100%;height:360px"><canvas id="tr-c" role="img" aria-label="Trend chart"></canvas></div>
+    <p style="font-size:11px;color:#aaa;margin-top:8px" id="tr-note"></p>
+  </div>
+</div>
+
+<!-- ALL TRIPS -->
+<div id="p-tp" class="panel">
+  <div class="fr">
+    <label>Store</label>
+    <select id="tp-s" onchange="renderTp()"><option value="all">All stores</option><option value="Aldi">Aldi</option><option value="People's Food Co-op">People's Food Co-op</option><option value="Festival">Festival</option><option value="Kwik Trip">Kwik Trip</option><option value="Walmart">Walmart</option><option value="Hy Vee">Hy Vee</option><option value="Menards">Menards</option><option value="Target">Target</option></select>
+    <label>Year</label>
+    <select id="tp-y" onchange="renderTp()">
+      <option value="all">All</option>
+      <option value="2023">2023</option><option value="2024">2024</option>
+      <option value="2025">2025</option><option value="2026">2026</option>
+    </select>
+    <label>Sort</label>
+    <select id="tp-so" onchange="renderTp()">
+      <option value="dd">Date ↓</option><option value="da">Date ↑</option>
+      <option value="cd">Cost ↓</option><option value="id">$/item ↓</option>
+    </select>
+  </div>
+  <div class="card" id="tp-tbl"></div>
+</div>
+
+<!-- FOOD TYPES -->
+<div id="p-fd" class="panel">
+  <div class="fr">
+    <label>View</label>
+    <select id="fd-view" onchange="renderFd()">
+      <option value="overall">Overall counts</option>
+      <option value="store">By store (single)</option>
+      <option value="compare">Compare two stores</option>
+      <option value="stacked">All stores — stacked</option>
+    </select>
+    <span id="fd-s1-wrap" style="display:none;align-items:center;gap:8px">
+      <label>Store</label>
+      <select id="fd-s1" onchange="renderFd()"><option value="Aldi">Aldi</option><option value="People's Food Co-op">People's Food Co-op</option><option value="Festival">Festival</option><option value="Kwik Trip">Kwik Trip</option><option value="Walmart">Walmart</option><option value="Hy Vee">Hy Vee</option><option value="Menards">Menards</option><option value="Target">Target</option></select>
+    </span>
+    <span id="fd-s2-wrap" style="display:none;align-items:center;gap:8px">
+      <label>vs.</label>
+      <select id="fd-s2" onchange="renderFd()"><option value="Aldi" >Aldi</option><option value="People's Food Co-op" >People's Food Co-op</option><option value="Festival" selected>Festival</option><option value="Kwik Trip" >Kwik Trip</option><option value="Walmart" >Walmart</option><option value="Hy Vee" >Hy Vee</option><option value="Menards" >Menards</option><option value="Target" >Target</option></select>
+    </span>
+  </div>
+  <div id="fd-cat-checks" class="cb-group" style="display:none"></div>
+  <div class="card">
+    <div style="position:relative;width:100%;height:480px"><canvas id="fd-c" role="img" aria-label="Food type counts"></canvas></div>
+  </div>
+</div>
+
+<!-- ITEMS OVER $4 -->
+<div id="p-o4" class="panel">
+  <div class="fr">
+    <label>Store</label>
+    <select id="o4-s" onchange="renderO4()"><option value="all">All stores</option><option value="Aldi">Aldi</option><option value="People's Food Co-op">People's Food Co-op</option><option value="Festival">Festival</option><option value="Kwik Trip">Kwik Trip</option><option value="Walmart">Walmart</option><option value="Hy Vee">Hy Vee</option><option value="Menards">Menards</option><option value="Target">Target</option></select>
+  </div>
+  <div class="card">
+    <div class="sec-label">Most frequently noted items over $4</div>
+    <div style="position:relative;width:100%;height:520px"><canvas id="o4-c" role="img" aria-label="Items over $4 frequency"></canvas></div>
+    <p style="font-size:11px;color:#aaa;margin-top:8px">Parsed from free-text notes. Counts reflect mentions across trips.</p>
+  </div>
+</div>
+
+<script>
+const DATA = {"trips": [{"Date": "2023-09-28", "Store": "Kwik Trip", "Total Cost": 12.56, "Number of Items": 4, "CostPerItem": 3.14, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-09-28", "Store": "People's Food Co-op", "Total Cost": 37.07, "Number of Items": 10, "CostPerItem": 3.71, "Items over $4": "Bag of 4 peppers for $2, $3 off Chipotle Veg Sausage ($6.47 each after coupon)", "Type of Food Purchased": ""}, {"Date": "2023-09-28", "Store": "Menards", "Total Cost": 23.49, "Number of Items": 8, "CostPerItem": 2.94, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-10-01", "Store": "Aldi", "Total Cost": 48.28, "Number of Items": 23, "CostPerItem": 2.1, "Items over $4": "Several meat items. Snack sticks, kielbasa,  ham steak, smoked turkey", "Type of Food Purchased": ""}, {"Date": "2023-10-02", "Store": "Kwik Trip", "Total Cost": 12.18, "Number of Items": 4, "CostPerItem": 3.04, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-10-07", "Store": "Aldi", "Total Cost": 63.59, "Number of Items": 31, "CostPerItem": 2.05, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-10-16", "Store": "Aldi", "Total Cost": 69.67, "Number of Items": 31, "CostPerItem": 2.25, "Items over $4": "A few high value things like nuts and coconut oil. No meat", "Type of Food Purchased": ""}, {"Date": "2023-10-16", "Store": "Walmart", "Total Cost": 62.53, "Number of Items": 20, "CostPerItem": 3.13, "Items over $4": "Granola bars, chewy dips, soy milk", "Type of Food Purchased": ""}, {"Date": "2023-10-18", "Store": "Kwik Trip", "Total Cost": 23.43, "Number of Items": 7, "CostPerItem": 3.35, "Items over $4": "Snacks for class with students. Also ham and cheese for office", "Type of Food Purchased": ""}, {"Date": "2023-10-21", "Store": "Festival", "Total Cost": 44.76, "Number of Items": 16, "CostPerItem": 2.8, "Items over $4": "", "Type of Food Purchased": "Crackers, Dairy, Eggs, Fruit, Poultry, Vegetable"}, {"Date": "2023-10-21", "Store": "People's Food Co-op", "Total Cost": 47.53, "Number of Items": 15, "CostPerItem": 3.17, "Items over $4": "Deals on vegan sausage 3.50 each, steel cut oats 1.79 a pound,  mac and cheese 1.50 each", "Type of Food Purchased": "Meat (beef, pork), Vegetable"}, {"Date": "2023-10-21", "Store": "Menards", "Total Cost": 17.42, "Number of Items": 4, "CostPerItem": 4.36, "Items over $4": "Grana bars, hot sticks,  gum, coffee creamer 5.28", "Type of Food Purchased": "Meat (beef, pork)"}, {"Date": "2023-10-26", "Store": "Kwik Trip", "Total Cost": 7.78, "Number of Items": 2, "CostPerItem": 3.89, "Items over $4": "Mulk, pizza", "Type of Food Purchased": "Dairy"}, {"Date": "2023-10-29", "Store": "People's Food Co-op", "Total Cost": 55.01, "Number of Items": 20, "CostPerItem": 2.75, "Items over $4": "Bacon, chipotle sausage, soy milk", "Type of Food Purchased": "Eggs, Meat (beef, pork), Pasta, Vegetable"}, {"Date": "2023-10-29", "Store": "Aldi", "Total Cost": 51.84, "Number of Items": 25, "CostPerItem": 2.07, "Items over $4": "3x juice boxew, chixken nuggets, 2x pistachios ", "Type of Food Purchased": "Bread, Dairy, Nuts, Poultry, Vegetable"}, {"Date": "2023-10-29", "Store": "Walmart", "Total Cost": 29.02, "Number of Items": 11, "CostPerItem": 2.64, "Items over $4": "Granola bars, cheezit", "Type of Food Purchased": "Crackers"}, {"Date": "2023-11-03", "Store": "Kwik Trip", "Total Cost": 8.85, "Number of Items": 4, "CostPerItem": 2.21, "Items over $4": "Burger, soup, chicken", "Type of Food Purchased": "Fruit"}, {"Date": "2023-11-04", "Store": "Aldi", "Total Cost": 22.52, "Number of Items": 15, "CostPerItem": 1.5, "Items over $4": "", "Type of Food Purchased": "Dairy, Vegetable"}, {"Date": "2023-11-06", "Store": "Kwik Trip", "Total Cost": 17.94, "Number of Items": 6, "CostPerItem": 2.99, "Items over $4": "Turkey, butter, eggs, bananas, milk", "Type of Food Purchased": "Dairy, Eggs, Fruit, Poultry"}, {"Date": "2023-11-07", "Store": "Festival", "Total Cost": 15.44, "Number of Items": 4, "CostPerItem": 3.86, "Items over $4": "Peanut butter, granola bars", "Type of Food Purchased": ""}, {"Date": "2023-11-12", "Store": "People's Food Co-op", "Total Cost": 5.47, "Number of Items": 3, "CostPerItem": 1.82, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-11-12", "Store": "Aldi", "Total Cost": 54.33, "Number of Items": 34, "CostPerItem": 1.6, "Items over $4": "Dried mango", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Vegetable"}, {"Date": "2023-11-12", "Store": "Festival", "Total Cost": 50.52, "Number of Items": 17, "CostPerItem": 2.97, "Items over $4": "Hot dogs, salmi, string cheese", "Type of Food Purchased": "Dairy, Fruit, Meat (beef, pork), Vegetable"}, {"Date": "2023-11-17", "Store": "Aldi", "Total Cost": 17.84, "Number of Items": 6, "CostPerItem": 2.97, "Items over $4": "Deer hunting supplies", "Type of Food Purchased": "Meat (beef, pork), Nuts, Sweets"}, {"Date": "2023-11-21", "Store": "People's Food Co-op", "Total Cost": 23.96, "Number of Items": 9, "CostPerItem": 2.66, "Items over $4": "Cheese, tea", "Type of Food Purchased": "Dairy, Fruit, Vegetable"}, {"Date": "2023-11-22", "Store": "Kwik Trip", "Total Cost": 16.82, "Number of Items": 6, "CostPerItem": 2.8, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2023-11-27", "Store": "Walmart", "Total Cost": 108.84, "Number of Items": 34, "CostPerItem": 3.2, "Items over $4": "", "Type of Food Purchased": "Dairy, Fruit, Poultry, Vegetable"}, {"Date": "2023-11-29", "Store": "Kwik Trip", "Total Cost": 14.91, "Number of Items": 5, "CostPerItem": 2.98, "Items over $4": "Turkey, milk", "Type of Food Purchased": "Dairy, Fruit, Meat (beef, pork)"}, {"Date": "2023-12-03", "Store": "Aldi", "Total Cost": 86.37, "Number of Items": 47, "CostPerItem": 1.84, "Items over $4": "Olive oil, coffee,  organic juice boxes, pistachios", "Type of Food Purchased": "Crackers, Bread, Dairy, Eggs, Meat (beef, pork), Nuts, Oils, Pasta, Vegetable"}, {"Date": "2023-12-09", "Store": "Menards", "Total Cost": 34.85, "Number of Items": 8, "CostPerItem": 4.36, "Items over $4": "Dried mango, juice boxes, trail mix", "Type of Food Purchased": "Fruit, Nuts"}, {"Date": "2023-12-10", "Store": "Walmart", "Total Cost": 71.87, "Number of Items": 26, "CostPerItem": 2.76, "Items over $4": "Chewy dipps, hit dogs, soy milk, oil", "Type of Food Purchased": "Bread, Beans, Dairy, Eggs, Fruit, Meat (beef, pork), Oils, Pasta, Vegetable"}, {"Date": "2023-12-12", "Store": "Kwik Trip", "Total Cost": 8.93, "Number of Items": 5, "CostPerItem": 1.79, "Items over $4": "Chips and bananas", "Type of Food Purchased": "Fruit"}, {"Date": "2023-12-18", "Store": "Aldi", "Total Cost": 52.53, "Number of Items": 29, "CostPerItem": 1.81, "Items over $4": "Chicken nuggets, oranges", "Type of Food Purchased": "Crackers, Bread, Dairy, Eggs, Fruit, Poultry"}, {"Date": "2023-12-22", "Store": "People's Food Co-op", "Total Cost": 38.45, "Number of Items": 10, "CostPerItem": 3.84, "Items over $4": "Coffee, apples, chipotle sausage", "Type of Food Purchased": "Dairy, Fruit"}, {"Date": "2023-01-02", "Store": "Aldi", "Total Cost": 53.48, "Number of Items": 28, "CostPerItem": 1.91, "Items over $4": "Hot dogs, butter, tortillas, pears", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Vegetable"}, {"Date": "2023-01-03", "Store": "People's Food Co-op", "Total Cost": 20.94, "Number of Items": 7, "CostPerItem": 2.99, "Items over $4": "Chipotle Sausage, soy milk", "Type of Food Purchased": "Fruit"}, {"Date": "2023-01-08", "Store": "Aldi", "Total Cost": 32.19, "Number of Items": 13, "CostPerItem": 2.48, "Items over $4": "Goldfish, apples, salad kits", "Type of Food Purchased": "Crackers, Dairy, Eggs, Fruit, Vegetable"}, {"Date": "2023-01-15", "Store": "Festival", "Total Cost": 79.51, "Number of Items": 19, "CostPerItem": 4.18, "Items over $4": "Goldfish, pizza, coffee creamer, oranges", "Type of Food Purchased": "Bread, Dairy, Fruit, Vegetable"}, {"Date": "2023-01-17", "Store": "Aldi", "Total Cost": 83.45, "Number of Items": 32, "CostPerItem": 2.61, "Items over $4": "Toilet paper, trail mix, rice, pistachios, Oranges", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Nuts, Vegetable"}, {"Date": "2023-01-20", "Store": "Festival", "Total Cost": 32.47, "Number of Items": 10, "CostPerItem": 3.25, "Items over $4": "Rotisserie chicken, yogurt ", "Type of Food Purchased": "Dairy, Fruit, Poultry"}, {"Date": "2023-01-24", "Store": "People's Food Co-op", "Total Cost": 33.59, "Number of Items": 8, "CostPerItem": 4.2, "Items over $4": "Coffee, chipotle vegan sausage, ham, soy milk", "Type of Food Purchased": "Fruit, Meat (beef, pork)"}, {"Date": "2023-01-24", "Store": "Kwik Trip", "Total Cost": 2.29, "Number of Items": 1, "CostPerItem": 2.29, "Items over $4": "", "Type of Food Purchased": "Eggs"}, {"Date": "2023-01-26", "Store": "Aldi", "Total Cost": 66.95, "Number of Items": 31, "CostPerItem": 2.16, "Items over $4": "Trail mix, granola, greek yogurt", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Nuts, Vegetable"}, {"Date": "2023-01-30", "Store": "Menards", "Total Cost": 29.95, "Number of Items": 12, "CostPerItem": 2.5, "Items over $4": "", "Type of Food Purchased": "Dairy"}, {"Date": "2023-02-01", "Store": "Walmart", "Total Cost": 40.08, "Number of Items": 13, "CostPerItem": 3.08, "Items over $4": "Oranges, crackers, ice cream", "Type of Food Purchased": "Crackers, Fruit, Pasta, Vegetable"}, {"Date": "2023-02-04", "Store": "Aldi", "Total Cost": 86.48, "Number of Items": 30, "CostPerItem": 2.88, "Items over $4": "Ham, trail mix, hot dogs, pistachios, raisins ", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Meat (beef, pork), Nuts, Vegetable"}, {"Date": "2023-02-18", "Store": "Aldi", "Total Cost": 91.94, "Number of Items": 41, "CostPerItem": 2.24, "Items over $4": "Hot dogs, pistachios, apples, granola, yogurt ", "Type of Food Purchased": "Crackers, Bread, Beans, Dairy, Eggs, Fruit, Meat (beef, pork), Nuts, Vegetable"}, {"Date": "2023-02-23", "Store": "Festival", "Total Cost": 26.64, "Number of Items": 7, "CostPerItem": 3.81, "Items over $4": "Cheese curds, coffeemate", "Type of Food Purchased": "Dairy"}, {"Date": "2023-02-23", "Store": "People's Food Co-op", "Total Cost": 23.56, "Number of Items": 5, "CostPerItem": 4.71, "Items over $4": "Chipotle sausage, grapes, oranges ", "Type of Food Purchased": "Fruit"}, {"Date": "2023-02-25", "Store": "Festival", "Total Cost": 30.26, "Number of Items": 10, "CostPerItem": 3.03, "Items over $4": "Grapes, cheetos, milk, clementine", "Type of Food Purchased": "Dairy, Fruit, Vegetable"}, {"Date": "2023-02-27", "Store": "Aldi", "Total Cost": 55.6, "Number of Items": 23, "CostPerItem": 2.42, "Items over $4": "Chicken nuggets  hot dogs, chicken slices", "Type of Food Purchased": "Crackers, Dairy, Eggs, Fruit, Meat (beef, pork), Poultry, Vegetable"}, {"Date": "2023-03-02", "Store": "People's Food Co-op", "Total Cost": 20.76, "Number of Items": 4, "CostPerItem": 5.19, "Items over $4": "Chipotle vegan Sausage", "Type of Food Purchased": "Bread"}, {"Date": "2023-03-02", "Store": "Kwik Trip", "Total Cost": 6.77, "Number of Items": 3, "CostPerItem": 2.26, "Items over $4": "", "Type of Food Purchased": "Bread, Dairy"}, {"Date": "2023-03-06", "Store": "Festival", "Total Cost": 106.49, "Number of Items": 23, "CostPerItem": 4.63, "Items over $4": "Gokdfish, Sushi, meatloaf, coffee, nilla wafers ", "Type of Food Purchased": "Crackers, Bread, Eggs, Meat (beef, pork), Nuts"}, {"Date": "2023-03-13", "Store": "Festival", "Total Cost": 22.65, "Number of Items": 8, "CostPerItem": 2.83, "Items over $4": "Sushi, coke zero ", "Type of Food Purchased": "Eggs, Fruit, Vegetable"}, {"Date": "2023-03-17", "Store": "Aldi", "Total Cost": 49.09, "Number of Items": 24, "CostPerItem": 2.05, "Items over $4": "Pistachios, oranges", "Type of Food Purchased": "Crackers, Bread, Dairy, Fruit, Nuts, Vegetable"}, {"Date": "2023-03-17", "Store": "Festival", "Total Cost": 16.08, "Number of Items": 6, "CostPerItem": 2.68, "Items over $4": "", "Type of Food Purchased": "Fruit"}, {"Date": "2023-03-23", "Store": "Festival", "Total Cost": 101.73, "Number of Items": 32, "CostPerItem": 3.18, "Items over $4": "Oranges, eggs, sliced ham, cottage cheese, pork tenderloin, bagels", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Meat (beef, pork), Vegetable"}, {"Date": "2023-03-31", "Store": "Kwik Trip", "Total Cost": 5.41, "Number of Items": 3, "CostPerItem": 1.8, "Items over $4": "", "Type of Food Purchased": "Fruit, Vegetable"}, {"Date": "2023-04-01", "Store": "Aldi", "Total Cost": 92.31, "Number of Items": 36, "CostPerItem": 2.56, "Items over $4": "Chicken breasts, pistachios, oranges", "Type of Food Purchased": "Bread, Dairy, Fruit, Nuts, Poultry, Vegetable"}, {"Date": "2023-04-05", "Store": "Target", "Total Cost": 33.23, "Number of Items": 10, "CostPerItem": 3.32, "Items over $4": "", "Type of Food Purchased": "Dairy, Fruit, Vegetable"}, {"Date": "2023-04-08", "Store": "People's Food Co-op", "Total Cost": 61.67, "Number of Items": 16, "CostPerItem": 3.85, "Items over $4": "Coffee, noodle bowl pasta, chipotle vegan sausage, olives", "Type of Food Purchased": "Eggs, Fruit, Pasta, Sweets, Vegetable"}, {"Date": "2023-04-12", "Store": "Festival", "Total Cost": 119.33, "Number of Items": 31, "CostPerItem": 3.85, "Items over $4": "Fried chicken, grapes, string cheese, pizza, cereal, salami, root beer", "Type of Food Purchased": "Bread, Dairy, Fruit, Meat (beef, pork), Poultry, Vegetable"}, {"Date": "2023-04-15", "Store": "Aldi", "Total Cost": 65.4, "Number of Items": 28, "CostPerItem": 2.34, "Items over $4": "Trail mix, oranges, pistachios ", "Type of Food Purchased": "Crackers, Bread, Dairy, Deli meat, Eggs, Fruit, Nuts & Trail mix, Vegetable, Chips & salty snacks"}, {"Date": "2023-04-23", "Store": "Hy Vee", "Total Cost": 34.59, "Number of Items": 11, "CostPerItem": 3.14, "Items over $4": "Goldfish, salami ", "Type of Food Purchased": "Crackers, Deli meat"}, {"Date": "2023-04-23", "Store": "Aldi", "Total Cost": 62.82, "Number of Items": 23, "CostPerItem": 2.73, "Items over $4": "Hot dogs, pistachios, oranges", "Type of Food Purchased": "Bread, Dairy, Eggs, Fruit, Meat (beef, pork), Nuts & Trail mix, Pasta, Vegetable"}, {"Date": "2023-04-29", "Store": "Festival", "Total Cost": 81.47, "Number of Items": 21, "CostPerItem": 3.88, "Items over $4": "Hummus, salami, deli ham, cheese", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Fruit, Meat (beef, pork)"}, {"Date": "2024-05-04", "Store": "Walmart", "Total Cost": 169.08, "Number of Items": 52, "CostPerItem": 3.25, "Items over $4": "Roses, cereal, apples, oranges, ketchup, cocoa, chocolate chips", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Eggs, Fruit, Meat (beef, pork), Vegetable"}, {"Date": "2024-05-11", "Store": "Festival", "Total Cost": 81.1, "Number of Items": 18, "CostPerItem": 4.51, "Items over $4": "Shrimp, coffee, salami,  grapes, flowers, hummus", "Type of Food Purchased": "Dairy, Deli meat, Eggs, Fish, Fruit, Sweets"}, {"Date": "2024-05-16", "Store": "Aldi", "Total Cost": 57.91, "Number of Items": 22, "CostPerItem": 2.63, "Items over $4": "Beef patties, oranges", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Eggs, Meat (beef, pork), Vegetable"}, {"Date": "2024-05-22", "Store": "Aldi", "Total Cost": 137.26, "Number of Items": 42, "CostPerItem": 3.27, "Items over $4": "Hot dogs, toilet paper, pork chops, chicken breasts, fruit snacks, trail mix, diet coke", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Fruit, Meat (beef, pork), Nuts & Trail mix, Pasta, Vegetable"}, {"Date": "2024-05-23", "Store": "People's Food Co-op", "Total Cost": 18.18, "Number of Items": 4, "CostPerItem": 4.54, "Items over $4": "Lemon curd, lemon extract ", "Type of Food Purchased": "Sweets"}, {"Date": "2024-05-24", "Store": "Walmart", "Total Cost": 59.42, "Number of Items": 16, "CostPerItem": 3.71, "Items over $4": "Brats, coffe mate, cereal", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Meat (beef, pork)"}, {"Date": "2024-05-29", "Store": "Aldi", "Total Cost": 56.2, "Number of Items": 17, "CostPerItem": 3.31, "Items over $4": "Grapes, fruit snacks, watermelon, oranges", "Type of Food Purchased": "Bread and Bagels, Dairy, Fruit, Nuts & Trail mix, Vegetable"}, {"Date": "2024-06-02", "Store": "Aldi", "Total Cost": 54.62, "Number of Items": 22, "CostPerItem": 2.48, "Items over $4": "Grapes, pistachios, oranges ", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Fruit, Nuts & Trail mix, Vegetable"}, {"Date": "2024-06-04", "Store": "People's Food Co-op", "Total Cost": 43.34, "Number of Items": 11, "CostPerItem": 3.94, "Items over $4": "Rotisserie chicken,  coffee,  popcorn, vegan chipotle sausage", "Type of Food Purchased": "Fruit, Poultry, Vegetable"}, {"Date": "2024-06-08", "Store": "Aldi", "Total Cost": 90.4, "Number of Items": 30, "CostPerItem": 3.01, "Items over $4": "Meatballs, fruit snacks, chicken patties, olive oil, pistachios, oranges ", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Fruit, Meat (beef, pork), Oils, Pasta, Poultry, Vegetable"}, {"Date": "2024-06-11", "Store": "Walmart", "Total Cost": 85.48, "Number of Items": 23, "CostPerItem": 3.72, "Items over $4": "Coke zero, peanut butter, cherries, chicken drummies, pork chops, ", "Type of Food Purchased": "Crackers, Dairy, Meat (beef, pork), Pasta, Poultry, Vegetable"}, {"Date": "2024-06-19", "Store": "Aldi", "Total Cost": 69.54, "Number of Items": 25, "CostPerItem": 2.78, "Items over $4": "Fruit snacks, pistachios, keto bread", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Eggs, Fruit, Nuts & Trail mix, Vegetable"}, {"Date": "2024-06-23", "Store": "Kwik Trip", "Total Cost": 4.98, "Number of Items": 2, "CostPerItem": 2.49, "Items over $4": "", "Type of Food Purchased": "Dairy, Eggs"}, {"Date": "2024-06-27", "Store": "Aldi", "Total Cost": 106.34, "Number of Items": 30, "CostPerItem": 3.54, "Items over $4": "Burger patties, mini chip bags, trail mix, fruit snacks, cherries, ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Crackers, Dairy, Eggs, Fruit, Meat (beef, pork), Nuts & Trail mix, Sweets"}, {"Date": "2024-07-04", "Store": "Walmart", "Total Cost": 59.87, "Number of Items": 21, "CostPerItem": 2.85, "Items over $4": "Lucky Charms, string cheese, cheetos", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Fish, Fruit, Pasta"}, {"Date": "2024-07-04", "Store": "Aldi", "Total Cost": 78.64, "Number of Items": 28, "CostPerItem": 2.81, "Items over $4": "Cherries, tomatoes, freeze pop", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Fruit, Vegetable"}, {"Date": "2024-07-11", "Store": "People's Food Co-op", "Total Cost": 19.33, "Number of Items": 7, "CostPerItem": 2.76, "Items over $4": "Chipotle Vegan Sausage", "Type of Food Purchased": "Eggs, Fruit, Vegetable"}, {"Date": "2024-07-13", "Store": "Walmart", "Total Cost": 44.43, "Number of Items": 22, "CostPerItem": 2.02, "Items over $4": "Ketchup", "Type of Food Purchased": "Chips & salty snacks, Fish, Fruit, Sweets, Vegetable"}, {"Date": "2024-07-14", "Store": "Aldi", "Total Cost": 74.9, "Number of Items": 23, "CostPerItem": 3.26, "Items over $4": "Cherries, trail mix, Chicken patties, ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Deli meat, Eggs, Fruit, Nuts & Trail mix, Sweets, Vegetable"}, {"Date": "2024-07-29", "Store": "Aldi", "Total Cost": 107.53, "Number of Items": 40, "CostPerItem": 2.69, "Items over $4": "Burger, chicken nuggets, pistachios,  cherries,  ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Crackers, Dairy, Deli meat, Eggs, Fruit, Nuts & Trail mix, Pasta, Poultry, Vegetable"}, {"Date": "2024-07-29", "Store": "Walmart", "Total Cost": 99.76, "Number of Items": 33, "CostPerItem": 3.02, "Items over $4": "Beyond burger, rice crispies mega bix, almonds, grapes, ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Fish, Fruit, Nuts & Trail mix, Pasta"}, {"Date": "2024-08-03", "Store": "Festival", "Total Cost": 75.26, "Number of Items": 25, "CostPerItem": 3.01, "Items over $4": "Grapes, lucky charms, flipsides, fruit loops, reeses puffs", "Type of Food Purchased": "Cereal, Crackers, Fish, Fruit, Sweets"}, {"Date": "2024-08-20", "Store": "Aldi", "Total Cost": 104.46, "Number of Items": 47, "CostPerItem": 2.22, "Items over $4": "Ice cream, chicken patties, fruit snacks, hummus", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Fruit, Meat (beef, pork), Sweets, Vegetable"}, {"Date": "2024-08-24", "Store": "Walmart", "Total Cost": 47.41, "Number of Items": 16, "CostPerItem": 2.96, "Items over $4": "Frozen chicken ", "Type of Food Purchased": "Dairy, Meat (beef, pork), Pasta, Poultry, Vegetable"}, {"Date": "2024-08-25", "Store": "People's Food Co-op", "Total Cost": 23.61, "Number of Items": 7, "CostPerItem": 3.37, "Items over $4": "Thai keto noodle meal, almond milk", "Type of Food Purchased": "Fruit, Pasta, Vegetable"}, {"Date": "2024-09-01", "Store": "Festival", "Total Cost": 99.08, "Number of Items": 26, "CostPerItem": 3.81, "Items over $4": "Coke zero, meatloaf, hot dogs, goldfish, smoked oysters, bagels, cheddar cheese", "Type of Food Purchased": "Bread and Bagels, Cereal, Crackers, Dairy, Fish, Meat (beef, pork), Vegetable"}, {"Date": "2024-09-02", "Store": "Aldi", "Total Cost": 86.33, "Number of Items": 37, "CostPerItem": 2.33, "Items over $4": "Popsicles, Fruit snacks, pistachios", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Eggs, Frozen food, Fruit, Nuts & Trail mix, Vegetable"}, {"Date": "2024-09-10", "Store": "Aldi", "Total Cost": 112.88, "Number of Items": 49, "CostPerItem": 2.3, "Items over $4": "Popsicles, ground beef, ice cream", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Deli meat, Eggs, Frozen food, Fruit, Meat (beef, pork), Sweets, Vegetable"}, {"Date": "2024-09-13", "Store": "People's Food Co-op", "Total Cost": 44.4, "Number of Items": 14, "CostPerItem": 3.17, "Items over $4": "Rotisserie chicken,  grapes, watermelon, mayo", "Type of Food Purchased": "Bread and Bagels, Cereal, Fruit, Poultry, Vegetable"}, {"Date": "2024-09-14", "Store": "Menards", "Total Cost": 35.86, "Number of Items": 16, "CostPerItem": 2.24, "Items over $4": "", "Type of Food Purchased": "Eggs, Fish, Fruit, Oils, Vegetable"}, {"Date": "2024-09-17", "Store": "Festival", "Total Cost": 56.67, "Number of Items": 12, "CostPerItem": 4.72, "Items over $4": "Goldfish x2, gogurt, flipsides", "Type of Food Purchased": "Chips & salty snacks, Crackers, Dairy, Frozen food"}, {"Date": "2024-09-29", "Store": "Aldi", "Total Cost": 74.89, "Number of Items": 33, "CostPerItem": 2.27, "Items over $4": "Grapes, egg whites, fruit snacks", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Deli meat, Eggs, Fruit, Vegetable"}, {"Date": "2024-09-29", "Store": "Walmart", "Total Cost": 64.44, "Number of Items": 16, "CostPerItem": 4.03, "Items over $4": "Coke zero, juice boxes, ground beef, gogurt, ice cream", "Type of Food Purchased": "Dairy, Fish, Meat (beef, pork), Sweets"}, {"Date": "2024-09-29", "Store": "Aldi", "Total Cost": 51.57, "Number of Items": 23, "CostPerItem": 2.24, "Items over $4": "Pork chops, ice cream", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Fruit, Meat (beef, pork), Vegetable"}, {"Date": "2024-10-11", "Store": "Festival", "Total Cost": 111.12, "Number of Items": 29, "CostPerItem": 3.83, "Items over $4": "Soda, cereal, deli meat, pears, apples, ritz, ketchup", "Type of Food Purchased": "Bread and Bagels, Cereal, Crackers, Deli meat, Eggs, Fish, Fruit, Pasta, Sweets"}, {"Date": "2024-10-27", "Store": "Aldi", "Total Cost": 85.57, "Number of Items": 33, "CostPerItem": 2.59, "Items over $4": "Pistaschios, Fruit snacks, pears", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Eggs, Frozen food, Fruit, Nuts & Trail mix, Sweets, Vegetable"}, {"Date": "2024-11-02", "Store": "Aldi", "Total Cost": 52.92, "Number of Items": 24, "CostPerItem": 2.2, "Items over $4": "Chicken, flounder", "Type of Food Purchased": "Beans, Bread and Bagels, Chips & salty snacks, Dairy, Eggs, Fish, Poultry, Vegetable"}, {"Date": "2024-11-16", "Store": "Walmart", "Total Cost": 101.0, "Number of Items": 35, "CostPerItem": 2.89, "Items over $4": "", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Eggs, Fruit, Pasta, Sweets, Vegetable"}, {"Date": "2024-11-16", "Store": "Aldi", "Total Cost": 70.49, "Number of Items": 29, "CostPerItem": 2.43, "Items over $4": "Chicken nuggets, toilet paper", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Deli meat, Eggs, Fruit, Vegetable"}, {"Date": "2024-11-16", "Store": "People's Food Co-op", "Total Cost": 29.45, "Number of Items": 7, "CostPerItem": 4.21, "Items over $4": "Chipotle Vegan Sausage, oil, keto cake mix", "Type of Food Purchased": ""}, {"Date": "2024-11-24", "Store": "Festival", "Total Cost": 128.53, "Number of Items": 38, "CostPerItem": 3.38, "Items over $4": "Frozen Turkey, trix, cookie crisp, better than bouillon, dr pepper zero, a w zero, dub drop, italian sausage", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Eggs, Frozen food, Fruit, Poultry, Vegetable"}, {"Date": "2024-11-26", "Store": "People's Food Co-op", "Total Cost": 18.63, "Number of Items": 6, "CostPerItem": 3.1, "Items over $4": "", "Type of Food Purchased": "Bread and Bagels, Fruit, Pasta"}, {"Date": "2024-12-01", "Store": "People's Food Co-op", "Total Cost": 6.66, "Number of Items": 3, "CostPerItem": 2.22, "Items over $4": "", "Type of Food Purchased": "Fruit, Vegetable"}, {"Date": "2024-12-01", "Store": "Aldi", "Total Cost": 73.92, "Number of Items": 26, "CostPerItem": 2.84, "Items over $4": "Garbage bags, Icecream Sundae Cones, eggs, chocolate almonds, ", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Frozen food, Fruit, Household supplies, Nuts & Trail mix, Sweets, Vegetables"}, {"Date": "2024-12-02", "Store": "Festival", "Total Cost": 64.37, "Number of Items": 16, "CostPerItem": 4.02, "Items over $4": "Golffish. Hot dogs, coffee mate ", "Type of Food Purchased": "Bread and Bagels, Crackers, Meat (beef, pork), Vegetables"}, {"Date": "2024-12-05", "Store": "Menards", "Total Cost": 43.39, "Number of Items": 11, "CostPerItem": 3.94, "Items over $4": "Frosted flakes, lucky charms ", "Type of Food Purchased": "Cereal, Dairy, Sweets"}, {"Date": "2024-12-08", "Store": "Aldi", "Total Cost": 62.93, "Number of Items": 28, "CostPerItem": 2.25, "Items over $4": "Eggs, pears", "Type of Food Purchased": "Cereal, Chips & salty snacks, Crackers, Dairy, Eggs, Fruit, Pasta, Vegetables"}, {"Date": "2024-12-16", "Store": "Kwik Trip", "Total Cost": 4.16, "Number of Items": 3, "CostPerItem": 1.39, "Items over $4": "", "Type of Food Purchased": "Fruit"}, {"Date": "2024-12-17", "Store": "People's Food Co-op", "Total Cost": 9.49, "Number of Items": 3, "CostPerItem": 3.16, "Items over $4": "Coffee", "Type of Food Purchased": "Bread and Bagels, Fruit"}, {"Date": "2024-12-17", "Store": "Walmart", "Total Cost": 48.89, "Number of Items": 12, "CostPerItem": 4.07, "Items over $4": "Butter, soda", "Type of Food Purchased": "Dairy, Fruit, Pasta"}, {"Date": "2024-12-24", "Store": "Aldi", "Total Cost": 18.61, "Number of Items": 7, "CostPerItem": 2.66, "Items over $4": "", "Type of Food Purchased": "Fruit, Vegetables"}, {"Date": "2024-12-31", "Store": "Aldi", "Total Cost": 88.28, "Number of Items": 28, "CostPerItem": 3.15, "Items over $4": "Bacon, Cashews, chicken nuggets, hash browns, eggs, honey nut cheerios, pears, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Eggs, Frozen food, Fruit, Meat (beef, pork), Nuts & Trail mix, Oils, Vegetables"}, {"Date": "2024-12-31", "Store": "Walmart", "Total Cost": 63.63, "Number of Items": 15, "CostPerItem": 4.24, "Items over $4": "Fruit juice, butter, squirt, hot dogs, rice crispies", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Fruit, Meat (beef, pork)"}, {"Date": "2024-12-31", "Store": "Festival", "Total Cost": 18.84, "Number of Items": 3, "CostPerItem": 6.28, "Items over $4": "Meatloaf, oatmeal", "Type of Food Purchased": "Cereal, Meat (beef, pork)"}, {"Date": "2025-01-03", "Store": "Aldi", "Total Cost": 23.44, "Number of Items": 6, "CostPerItem": 3.91, "Items over $4": "Eggs, ice cream", "Type of Food Purchased": "Dairy, Eggs, Fruit, Nuts & Trail mix, Sweets"}, {"Date": "2025-01-12", "Store": "Walmart", "Total Cost": 105.09, "Number of Items": 29, "CostPerItem": 3.62, "Items over $4": "Oranges, cereal, orange juice, yogurt, ice cream, butter, nutella, grapes, tortilla ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Frozen food, Fruit, Meat (beef, pork), Pasta"}, {"Date": "2025-01-13", "Store": "People's Food Co-op", "Total Cost": 12.67, "Number of Items": 4, "CostPerItem": 3.17, "Items over $4": "Eggs", "Type of Food Purchased": "Eggs, Vegetables"}, {"Date": "2025-01-26", "Store": "Festival", "Total Cost": 26.96, "Number of Items": 13, "CostPerItem": 2.07, "Items over $4": "Oats, apples", "Type of Food Purchased": "Dairy, Fruit, Vegetables"}, {"Date": "2025-01-26", "Store": "Aldi", "Total Cost": 74.76, "Number of Items": 34, "CostPerItem": 2.2, "Items over $4": "Eggs, coffe, m&ms", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Eggs, Frozen food, Fruit, Household supplies, Pasta, Sweets, Vegetables"}, {"Date": "2025-01-31", "Store": "Hy Vee", "Total Cost": 142.35, "Number of Items": 47, "CostPerItem": 3.03, "Items over $4": "Squirt, peanut butter, mayonnaise, coffee, butter, ground beef, ham,", "Type of Food Purchased": "Beans, Bread and Bagels, Bulk, Cereal, Chips & salty snacks, Dairy, Deli meat, Fruit, Meat (beef, pork), Sweets, Vegetables"}, {"Date": "2025-02-02", "Store": "Hy Vee", "Total Cost": 49.7, "Number of Items": 21, "CostPerItem": 2.37, "Items over $4": "Ground beef, toilet paper", "Type of Food Purchased": "Beans, Bread and Bagels, Dairy, Eggs, Fruit, Household supplies, Meat (beef, pork), Vegetables"}, {"Date": "2025-02-14", "Store": "Aldi", "Total Cost": 66.38, "Number of Items": 34, "CostPerItem": 1.95, "Items over $4": "Eggs", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Deli meat, Eggs, Fruit, Vegetables"}, {"Date": "2025-02-14", "Store": "People's Food Co-op", "Total Cost": 56.28, "Number of Items": 22, "CostPerItem": 2.56, "Items over $4": "Hop water, cucumbers, eggs", "Type of Food Purchased": "Bread and Bagels, Eggs, Fruit, Pasta, Vegetables"}, {"Date": "2025-02-16", "Store": "Festival", "Total Cost": 74.33, "Number of Items": 22, "CostPerItem": 3.38, "Items over $4": "Cream cheese, honey bunches of oats, sundrop, honey nut cheerios, smoked slamon, hot dogs", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Fish, Vegetables"}, {"Date": "2025-02-21", "Store": "Hy Vee", "Total Cost": 102.08, "Number of Items": 35, "CostPerItem": 2.92, "Items over $4": "Frozen chicken, Salami, eggs, butter, pizza, ", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Fruit, Poultry, Vegetables"}, {"Date": "2025-02-27", "Store": "Festival", "Total Cost": 124.82, "Number of Items": 39, "CostPerItem": 3.2, "Items over $4": "Ground beef, pork chops, soda, bacon", "Type of Food Purchased": "Beans, Bread and Bagels, Dairy, Fruit, Meat (beef, pork), Pasta, Vegetables"}, {"Date": "2025-03-03", "Store": "Aldi", "Total Cost": 56.67, "Number of Items": 21, "CostPerItem": 2.7, "Items over $4": "Toilet paper, eggs", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Eggs, Fruit, Household supplies, Sweets, Vegetables"}, {"Date": "2025-03-10", "Store": "Aldi", "Total Cost": 74.5, "Number of Items": 30, "CostPerItem": 2.48, "Items over $4": "Jasmine rice 5lb", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Eggs, Frozen food, Fruit, Vegetables"}, {"Date": "2025-03-10", "Store": "Festival", "Total Cost": 6.07, "Number of Items": 3, "CostPerItem": 2.02, "Items over $4": "", "Type of Food Purchased": "Bread and Bagels, Fruit, Pasta"}, {"Date": "2025-03-11", "Store": "Festival", "Total Cost": 7.42, "Number of Items": 4, "CostPerItem": 1.86, "Items over $4": "", "Type of Food Purchased": "Chips & salty snacks, Fruit"}, {"Date": "2025-03-15", "Store": "Hy Vee", "Total Cost": 101.41, "Number of Items": 32, "CostPerItem": 3.17, "Items over $4": "Canola oil, peanut butter, sugar snap peas, hashbrowns, fruity pebbles, beef, sliced ham, coffee mate creamer", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Frozen food, Fruit, Meat (beef, pork), Oils, Vegetables"}, {"Date": "2025-03-19", "Store": "Festival", "Total Cost": 87.09, "Number of Items": 24, "CostPerItem": 3.63, "Items over $4": "Soda, cheese, sushi, eggs, cereal, granola", "Type of Food Purchased": "Cereal, Dairy, Eggs, Fruit, Nuts & Trail mix, Vegetables"}, {"Date": "2025-03-21", "Store": "Aldi", "Total Cost": 31.09, "Number of Items": 12, "CostPerItem": 2.59, "Items over $4": "Heavy cream, goldfish", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Fruit, Vegetables"}, {"Date": "2025-03-27", "Store": "Aldi", "Total Cost": 101.73, "Number of Items": 37, "CostPerItem": 2.75, "Items over $4": "Toilet paper, ground beef, eggs, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Eggs, Fruit, Household supplies, Meat (beef, pork), Vegetables"}, {"Date": "2025-03-29", "Store": "People's Food Co-op", "Total Cost": 35.8, "Number of Items": 9, "CostPerItem": 3.98, "Items over $4": "Bouillon, dressing, eggs, cups ", "Type of Food Purchased": "Bulk, Eggs, Household supplies, Sweets"}, {"Date": "2025-04-06", "Store": "Aldi", "Total Cost": 89.79, "Number of Items": 36, "CostPerItem": 2.49, "Items over $4": "Eggs, chicken breasts", "Type of Food Purchased": "Bread and Bagels, Cereal, Crackers, Dairy, Deli meat, Eggs, Fruit, Pasta, Poultry, Vegetables"}, {"Date": "2025-04-06", "Store": "Festival", "Total Cost": 64.56, "Number of Items": 16, "CostPerItem": 4.04, "Items over $4": "butters, eggs, pizza, coffee, ham steaks", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2025-04-18", "Store": "Kwik Trip", "Total Cost": 10.73, "Number of Items": 4, "CostPerItem": 2.68, "Items over $4": "", "Type of Food Purchased": "Dairy, Eggs, Fruit"}, {"Date": "2025-04-18", "Store": "People's Food Co-op", "Total Cost": 20.77, "Number of Items": 4, "CostPerItem": 5.19, "Items over $4": "Bacon, eggs, oranges", "Type of Food Purchased": "Eggs, Meat (beef, pork), Sweets"}, {"Date": "2025-04-18", "Store": "Hy Vee", "Total Cost": 84.88, "Number of Items": 37, "CostPerItem": 2.29, "Items over $4": "Gold fish, seasoning salt, burger, hot dogs, shrimp", "Type of Food Purchased": "Canned Goods, Cereal, Crackers, Dairy, Fish, Frozen food, Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2025-04-25", "Store": "Aldi", "Total Cost": 155.74, "Number of Items": 57, "CostPerItem": 2.73, "Items over $4": "Spiral ham, Hashbrowns, coffee, pizza, goldfish, grapes, pistachios. Ritz", "Type of Food Purchased": "Baking, Bread and Bagels, Canned Goods, Chips & salty snacks, Crackers, Dairy, Frozen food, Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2025-04-26", "Store": "Festival", "Total Cost": 25.77, "Number of Items": 5, "CostPerItem": 5.15, "Items over $4": "Soda, coffee mate", "Type of Food Purchased": ""}, {"Date": "2025-05-04", "Store": "Festival", "Total Cost": 128.75, "Number of Items": 34, "CostPerItem": 3.79, "Items over $4": "Butter, sliced turkey, tortillas, bread, decaf coffee, vapor rub, kielbasa, breakfast sauaage, meatloaf, oranges, grapes, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Eggs, Fish, Frozen food, Fruit, Household supplies, Vegetables"}, {"Date": "2025-05-08", "Store": "Festival", "Total Cost": 62.74, "Number of Items": 22, "CostPerItem": 2.85, "Items over $4": "hot dogs, wheat thins, ", "Type of Food Purchased": "Baking, Bread and Bagels, Crackers, Dairy"}, {"Date": "2025-05-09", "Store": "Aldi", "Total Cost": 52.1, "Number of Items": 17, "CostPerItem": 3.06, "Items over $4": "Mountain dew soda, coco almonds,  eggs", "Type of Food Purchased": "Baking, Cereal, Chips & salty snacks, Deli meat, Eggs, Fruit, Sweets"}, {"Date": "2025-05-11", "Store": "Hy Vee", "Total Cost": 77.19, "Number of Items": 28, "CostPerItem": 2.76, "Items over $4": "Ham, chicken, shrimp, pork", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Chips & salty snacks, Crackers, Deli meat, Fish, Frozen food, Fruit, Meat (beef, pork), Poultry, Vegetables"}, {"Date": "2025-05-19", "Store": "Aldi", "Total Cost": 49.63, "Number of Items": 17, "CostPerItem": 2.92, "Items over $4": "Coco toffee almonds ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Fruit, Sweets, Vegetables"}, {"Date": "2025-05-23", "Store": "Aldi", "Total Cost": 109.72, "Number of Items": 37, "CostPerItem": 2.97, "Items over $4": "Salami, pistachios, eggs, coggee, grapes, soda", "Type of Food Purchased": "Bread and Bagels, Cereal, Crackers, Dairy, Deli meat, Eggs, Fruit, Nuts & Trail mix, Pasta, Vegetables"}, {"Date": "2025-05-23", "Store": "Walmart", "Total Cost": 64.19, "Number of Items": 15, "CostPerItem": 4.28, "Items over $4": "trail mix, blueberries, almonds, strawberries", "Type of Food Purchased": "Chips & salty snacks, Dairy, Fish, Fruit, Nuts & Trail mix"}, {"Date": "2025-05-23", "Store": "Walmart", "Total Cost": 33.94, "Number of Items": 10, "CostPerItem": 3.39, "Items over $4": "Soda", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Pasta, Sweets"}, {"Date": "2025-05-30", "Store": "People's Food Co-op", "Total Cost": 47.58, "Number of Items": 15, "CostPerItem": 3.17, "Items over $4": "Watermelon, coffee, butter, eggs", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Fruit, Sweets, Vegetables"}, {"Date": "2025-06-02", "Store": "Aldi", "Total Cost": 46.93, "Number of Items": 16, "CostPerItem": 2.93, "Items over $4": "Ground beef", "Type of Food Purchased": "Baking, Dairy, Deli meat, Frozen food, Fruit, Meat (beef, pork)"}, {"Date": "2025-06-02", "Store": "Festival", "Total Cost": 14.74, "Number of Items": 3, "CostPerItem": 4.91, "Items over $4": "Soda", "Type of Food Purchased": ""}, {"Date": "2025-06-17", "Store": "Festival", "Total Cost": 107.49, "Number of Items": 30, "CostPerItem": 3.58, "Items over $4": "Pears, chicken drumsticks, string cheese, seaweed, soda, froot loops", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Frozen food, Fruit, Poultry"}, {"Date": "2025-06-20", "Store": "People's Food Co-op", "Total Cost": 14.99, "Number of Items": 12, "CostPerItem": 1.25, "Items over $4": "Heavy cream", "Type of Food Purchased": "Bread and Bagels, Dairy, Vegetables"}, {"Date": "2025-06-20", "Store": "Kwik Trip", "Total Cost": 10.97, "Number of Items": 3, "CostPerItem": 3.66, "Items over $4": "4", "Type of Food Purchased": "Dairy, Eggs, Fruit"}, {"Date": "2025-06-22", "Store": "Aldi", "Total Cost": 61.66, "Number of Items": 23, "CostPerItem": 2.68, "Items over $4": "Hashbrowns, trail mix, ", "Type of Food Purchased": "Baking, Bread and Bagels, Cereal, Dairy, Deli meat, Frozen food, Fruit, Nuts & Trail mix, Vegetables"}, {"Date": "2025-06-25", "Store": "Festival", "Total Cost": 106.15, "Number of Items": 25, "CostPerItem": 4.25, "Items over $4": "Beer,butter, soda, toilet paper, ham steak, sushi", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Fruit, Household supplies, Meat (beef, pork), Vegetables"}, {"Date": "2025-06-27", "Store": "Aldi", "Total Cost": 52.8, "Number of Items": 15, "CostPerItem": 3.52, "Items over $4": "Chicken breasts, chicken nuggests, Ice cream, oil, eggs, grapes", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Frozen food, Fruit, Oils, Poultry, Vegetables"}, {"Date": "2025-06-27", "Store": "Kwik Trip", "Total Cost": 5.79, "Number of Items": 1, "CostPerItem": 5.79, "Items over $4": "Heavy Cream", "Type of Food Purchased": "Dairy"}, {"Date": "2025-06-27", "Store": "Kwik Trip", "Total Cost": 10.97, "Number of Items": 3, "CostPerItem": 3.66, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2025-07-01", "Store": "Aldi", "Total Cost": 28.74, "Number of Items": 9, "CostPerItem": 3.19, "Items over $4": "Cherries ", "Type of Food Purchased": "Deli meat, Frozen food, Fruit, Sweets, Vegetables"}, {"Date": "2025-07-12", "Store": "People's Food Co-op", "Total Cost": 26.52, "Number of Items": 9, "CostPerItem": 2.95, "Items over $4": "Butter, coffee", "Type of Food Purchased": "Bread and Bagels, Bulk, Dairy, Fruit"}, {"Date": "2025-07-11", "Store": "Walmart", "Total Cost": 91.37, "Number of Items": 23, "CostPerItem": 3.97, "Items over $4": "oreos, chips, candy, bubbler", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Eggs, Fruit, Sweets, Vegetables"}, {"Date": "2025-07-08", "Store": "Aldi", "Total Cost": 77.82, "Number of Items": 30, "CostPerItem": 2.59, "Items over $4": "Fish, heavy cream, hot dogs, manicotti, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Fish, Frozen food, Fruit, Meat (beef, pork), Pasta, Vegetables"}, {"Date": "2025-07-10", "Store": "Festival", "Total Cost": 16.79, "Number of Items": 5, "CostPerItem": 3.36, "Items over $4": "lunch meat, watermelon", "Type of Food Purchased": "Deli meat, Fruit, Sweets"}, {"Date": "2025-07-15", "Store": "Aldi", "Total Cost": 48.04, "Number of Items": 18, "CostPerItem": 2.67, "Items over $4": "Hashbrowns, cherries", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Fruit, Vegetables"}, {"Date": "2025-07-19", "Store": "People's Food Co-op", "Total Cost": 65.53, "Number of Items": 15, "CostPerItem": 4.37, "Items over $4": "Olive oil, butter, vegan sausage, cheeries, coffee, eggs", "Type of Food Purchased": "Bread and Bagels, Bulk, Eggs, Fruit, Sweets, Vegetables"}, {"Date": "2025-07-23", "Store": "Aldi", "Total Cost": 73.39, "Number of Items": 28, "CostPerItem": 2.62, "Items over $4": "Hashbrowns, ritz, ice cream, cherries, grapes, trail mix", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Deli meat, Frozen food, Fruit, Nuts & Trail mix, Sweets"}, {"Date": "2025-07-23", "Store": "Walmart", "Total Cost": 22.54, "Number of Items": 4, "CostPerItem": 5.64, "Items over $4": "Soda, coffeemate, cereal", "Type of Food Purchased": "Bread and Bagels, Cereal"}, {"Date": "2025-07-26", "Store": "Festival", "Total Cost": 67.73, "Number of Items": 17, "CostPerItem": 3.98, "Items over $4": "Grapes, salami, butter, soda, peanut butter", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Fruit, Meat (beef, pork), Sweets, Vegetables"}, {"Date": "2025-07-31", "Store": "Festival", "Total Cost": 91.64, "Number of Items": 26, "CostPerItem": 3.52, "Items over $4": "Grapes, cheese, salami, chips, cereal, cookies", "Type of Food Purchased": "Baking, Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Fruit, Sweets"}, {"Date": "2025-08-10", "Store": "Festival", "Total Cost": 19.77, "Number of Items": 3, "CostPerItem": 6.59, "Items over $4": "soda, cake", "Type of Food Purchased": "Soda, Sweets"}, {"Date": "2025-08-10", "Store": "People's Food Co-op", "Total Cost": 28.81, "Number of Items": 9, "CostPerItem": 3.2, "Items over $4": "Eggs, Sesame Oil, Grapes", "Type of Food Purchased": "Bread and Bagels, Eggs, Fruit, Oils"}, {"Date": "2025-08-11", "Store": "Aldi", "Total Cost": 80.21, "Number of Items": 26, "CostPerItem": 3.08, "Items over $4": "Chicken breast, pistachios, hash browns, beef", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Chips & salty snacks, Deli meat, Frozen food, Fruit, Meat (beef, pork), Nuts & Trail mix, Pasta, Poultry, Sweets, Vegetables"}, {"Date": "2025-08-14", "Store": "People's Food Co-op", "Total Cost": 46.0, "Number of Items": 9, "CostPerItem": 5.11, "Items over $4": "Butter, grapes, snap peas, eggs, pepperoni,  hummus, quinoa salad", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Fruit, Vegetables"}, {"Date": "2025-08-16", "Store": "Aldi", "Total Cost": 103.52, "Number of Items": 40, "CostPerItem": 2.59, "Items over $4": "Hamburger, eggs, meatballs, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Frozen food, Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2025-08-20", "Store": "People's Food Co-op", "Total Cost": 37.69, "Number of Items": 9, "CostPerItem": 4.19, "Items over $4": "Coffee, beyond burger, watermelon ", "Type of Food Purchased": "Bread and Bagels, Frozen food, Fruit, Pasta"}, {"Date": "2025-08-20", "Store": "Aldi", "Total Cost": 26.5, "Number of Items": 11, "CostPerItem": 2.41, "Items over $4": "Hash browns", "Type of Food Purchased": "Deli meat, Frozen food, Fruit, Household supplies"}, {"Date": "2025-08-21", "Store": "Target", "Total Cost": 61.83, "Number of Items": 20, "CostPerItem": 3.09, "Items over $4": "Peanut butter, butter, granola bars", "Type of Food Purchased": "Baking, Bread and Bagels, Crackers, Dairy"}, {"Date": "2025-08-24", "Store": "Festival", "Total Cost": 68.26, "Number of Items": 22, "CostPerItem": 3.1, "Items over $4": "Soda, hot dogs, coffee mate, pretzels", "Type of Food Purchased": "Baking, Bread and Bagels, Chips & salty snacks, Eggs, Fruit, Meat (beef, pork), Soda"}, {"Date": "2025-08-26", "Store": "Aldi", "Total Cost": 56.7, "Number of Items": 17, "CostPerItem": 3.34, "Items over $4": "Watermelon,  hash browns, ice cream, grapes", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Frozen food, Fruit, Meat (beef, pork), Sweets"}, {"Date": "2025-09-06", "Store": "Aldi", "Total Cost": 69.61, "Number of Items": 26, "CostPerItem": 2.68, "Items over $4": "Crispy Chicken Strips, Parmesan Chicken Mix, Eggs ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Crackers, Dairy, Deli meat, Eggs, Frozen food, Fruit, Vegetables"}, {"Date": "2025-09-06", "Store": "People's Food Co-op", "Total Cost": 34.84, "Number of Items": 12, "CostPerItem": 2.9, "Items over $4": "butter, hummus, eggs", "Type of Food Purchased": "Baking, Beans, Canned Goods, Dairy, Eggs, Fruit, Sweets"}, {"Date": "2025-09-07", "Store": "Aldi", "Total Cost": 44.7, "Number of Items": 19, "CostPerItem": 2.35, "Items over $4": "Chicken nuggets, ", "Type of Food Purchased": "Dairy, Frozen food, Fruit, Pasta, Sweets"}, {"Date": "2025-09-12", "Store": "Aldi", "Total Cost": 67.62, "Number of Items": 30, "CostPerItem": 2.25, "Items over $4": "Ground beef, hash browns, butter", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Dairy, Deli meat, Frozen food, Fruit, Meat (beef, pork), Poultry, Vegetables"}, {"Date": "2025-09-15", "Store": "People's Food Co-op", "Total Cost": 24.13, "Number of Items": 4, "CostPerItem": 6.03, "Items over $4": "Rotisserie chicken, chipotle sausage, coffee", "Type of Food Purchased": "Poultry, Vegetables"}, {"Date": "2025-09-17", "Store": "Festival", "Total Cost": 79.17, "Number of Items": 23, "CostPerItem": 3.44, "Items over $4": "apples, soda, cottage cheese", "Type of Food Purchased": "Baking, Bread and Bagels, Chips & salty snacks, Dairy, Eggs, Fruit"}, {"Date": "2025-09-20", "Store": "Aldi", "Total Cost": 27.48, "Number of Items": 9, "CostPerItem": 3.05, "Items over $4": "Ice cream cones", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Fruit, Sweets, Vegetables"}, {"Date": "2025-09-21", "Store": "Kwik Trip", "Total Cost": 8.28, "Number of Items": 2, "CostPerItem": 4.14, "Items over $4": "String cheese", "Type of Food Purchased": "Dairy, Eggs"}, {"Date": "2025-09-24", "Store": "Aldi", "Total Cost": 68.58, "Number of Items": 27, "CostPerItem": 2.54, "Items over $4": "Frozen chicken, hash browns, grapes", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Deli meat, Frozen food, Fruit, Vegetables"}, {"Date": "2025-10-05", "Store": "Aldi", "Total Cost": 22.76, "Number of Items": 12, "CostPerItem": 1.9, "Items over $4": "", "Type of Food Purchased": "Chips & salty snacks, Deli meat, Sweets"}, {"Date": "2025-10-08", "Store": "Festival", "Total Cost": 49.63, "Number of Items": 14, "CostPerItem": 3.55, "Items over $4": "Skippy peanut butter, mayo, sushi, bagels", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Crackers, Vegetables"}, {"Date": "2025-10-12", "Store": "Aldi", "Total Cost": 27.09, "Number of Items": 11, "CostPerItem": 2.46, "Items over $4": "", "Type of Food Purchased": "Bread and Bagels, Crackers, Deli meat, Fruit, Vegetables"}, {"Date": "2025-10-16", "Store": "Aldi", "Total Cost": 63.97, "Number of Items": 22, "CostPerItem": 2.91, "Items over $4": "Frozen chicken ", "Type of Food Purchased": "Baking, Bread and Bagels, Cereal, Dairy, Deli meat, Eggs, Frozen food, Fruit"}, {"Date": "2025-10-17", "Store": "Aldi", "Total Cost": 52.46, "Number of Items": 18, "CostPerItem": 2.91, "Items over $4": "Pork chops, hash browns, whipping cream", "Type of Food Purchased": "Baking, Bread and Bagels, Canned Goods, Dairy, Deli meat, Fruit"}, {"Date": "2025-10-24", "Store": "Aldi", "Total Cost": 77.0, "Number of Items": 23, "CostPerItem": 3.35, "Items over $4": "Rice, hash browns, butter", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Frozen food, Fruit, Vegetables"}, {"Date": "2025-10-30", "Store": "Aldi", "Total Cost": 69.08, "Number of Items": 32, "CostPerItem": 2.16, "Items over $4": "eggs", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Eggs, Frozen food, Fruit, Pasta, Sweets, Vegetables"}, {"Date": "2025-10-27", "Store": "Festival", "Total Cost": 18.65, "Number of Items": 4, "CostPerItem": 4.66, "Items over $4": "Soda", "Type of Food Purchased": ""}, {"Date": "2025-10-28", "Store": "Kwik Trip", "Total Cost": 7.48, "Number of Items": 2, "CostPerItem": 3.74, "Items over $4": "", "Type of Food Purchased": ""}, {"Date": "2025-10-27", "Store": "People's Food Co-op", "Total Cost": 25.07, "Number of Items": 6, "CostPerItem": 4.18, "Items over $4": "Coffee", "Type of Food Purchased": "Fruit, Sweets"}, {"Date": "2025-09-30", "Store": "Kwik Trip", "Total Cost": 11.0, "Number of Items": 3, "CostPerItem": 3.67, "Items over $4": "Eggs", "Type of Food Purchased": "Dairy, Eggs"}, {"Date": "2025-11-02", "Store": "Kwik Trip", "Total Cost": 8.48, "Number of Items": 3, "CostPerItem": 2.83, "Items over $4": "", "Type of Food Purchased": "Dairy, Fruit"}, {"Date": "2025-11-05", "Store": "Aldi", "Total Cost": 19.82, "Number of Items": 8, "CostPerItem": 2.48, "Items over $4": "", "Type of Food Purchased": "Bread and Bagels, Deli meat, Frozen food, Fruit"}, {"Date": "2025-11-07", "Store": "People's Food Co-op", "Total Cost": 37.17, "Number of Items": 7, "CostPerItem": 5.31, "Items over $4": "Coffee, butter, eggs", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Pasta"}, {"Date": "2025-11-07", "Store": "Aldi", "Total Cost": 55.69, "Number of Items": 15, "CostPerItem": 3.71, "Items over $4": "Steak, Chicken Nuggets, Shrimp, hash browns", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Fish, Meat (beef, pork), Vegetables"}, {"Date": "2025-11-12", "Store": "Festival", "Total Cost": 99.41, "Number of Items": 28, "CostPerItem": 3.55, "Items over $4": "String Cheese, Soda, Bubblr, caramel dip, grapes", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Dairy, Fruit, Meat (beef, pork), Pasta, Soda"}, {"Date": "2025-11-14", "Store": "Festival", "Total Cost": 39.33, "Number of Items": 12, "CostPerItem": 3.28, "Items over $4": "Cheese curds, hot dogs, soda", "Type of Food Purchased": "Baking, Canned Goods, Dairy, Meat (beef, pork), Sweets"}, {"Date": "2025-11-18", "Store": "Aldi", "Total Cost": 63.67, "Number of Items": 26, "CostPerItem": 2.45, "Items over $4": "hash browns", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Frozen food, Fruit, Sweets"}, {"Date": "2025-11-16", "Store": "People's Food Co-op", "Total Cost": 31.11, "Number of Items": 10, "CostPerItem": 3.11, "Items over $4": "Sushi, eggs, muffins", "Type of Food Purchased": "Bread and Bagels, Eggs, Fruit, Sweets"}, {"Date": "2025-11-22", "Store": "Kwik Trip", "Total Cost": 21.53, "Number of Items": 6, "CostPerItem": 3.59, "Items over $4": "Eggs, bacon, whipping cream", "Type of Food Purchased": "Bread and Bagels, Dairy, Fruit"}, {"Date": "2025-12-13", "Store": "Festival", "Total Cost": 99.76, "Number of Items": 27, "CostPerItem": 3.69, "Items over $4": "Peanut butter, apples, pork chops, ketchup, crackers", "Type of Food Purchased": "Baking, Bread and Bagels, Canned Goods, Crackers, Fruit, Meat (beef, pork), Pasta"}, {"Date": "2025-12-10", "Store": "Kwik Trip", "Total Cost": 19.24, "Number of Items": 5, "CostPerItem": 3.85, "Items over $4": "hot dogs, eggs", "Type of Food Purchased": "Bread and Bagels, Eggs, Meat (beef, pork)"}, {"Date": "2025-12-02", "Store": "Festival", "Total Cost": 46.37, "Number of Items": 12, "CostPerItem": 3.86, "Items over $4": "Beer, apples, juice, bagels", "Type of Food Purchased": "Bread and Bagels, Dairy, Fruit, Vegetables"}, {"Date": "2025-11-23", "Store": "Aldi", "Total Cost": 59.78, "Number of Items": 27, "CostPerItem": 2.21, "Items over $4": "Cider, heavy cream", "Type of Food Purchased": "Baking, Bread and Bagels, Canned Goods, Crackers, Dairy, Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2025-12-15", "Store": "Kwik Trip", "Total Cost": 14.74, "Number of Items": 3, "CostPerItem": 4.91, "Items over $4": "Roasted chicken ", "Type of Food Purchased": "Poultry"}, {"Date": "2025-12-24", "Store": "Hy Vee", "Total Cost": 64.49, "Number of Items": 31, "CostPerItem": 2.08, "Items over $4": "Heavy whipping cream", "Type of Food Purchased": "Beans, Canned Goods, Dairy, Soda, Vegetables"}, {"Date": "2025-12-24", "Store": "Aldi", "Total Cost": 54.17, "Number of Items": 17, "CostPerItem": 3.19, "Items over $4": "Chips ($16 for box of small bags), eggs", "Type of Food Purchased": "Beans, Bread and Bagels, Canned Goods, Chips & salty snacks, Dairy, Eggs, Fruit, Granola bars, Pasta, Vegetables"}, {"Date": "2026-01-14", "Store": "Aldi", "Total Cost": 82.87, "Number of Items": 26, "CostPerItem": 3.19, "Items over $4": "Ground beef, ice cream, grapes, chicken drummies", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Crackers, Dairy, Frozen food, Granola bars, Meat (beef, pork), Poultry, Soda, Sweets, Vegetables"}, {"Date": "2025-12-16", "Store": "Aldi", "Total Cost": 99.17, "Number of Items": 34, "CostPerItem": 2.92, "Items over $4": "M&Ms, bacon, fruit loops, hash browns", "Type of Food Purchased": "Bread and Bagels, Cereal, Crackers, Dairy, Deli meat, Eggs, Frozen food, Granola bars, Sweets, Vegetables"}, {"Date": "2026-01-05", "Store": "Walmart", "Total Cost": 21.98, "Number of Items": 10, "CostPerItem": 2.2, "Items over $4": "Clementines", "Type of Food Purchased": "Dairy, Fish, Fruit"}, {"Date": "2026-01-05", "Store": "Aldi", "Total Cost": 66.22, "Number of Items": 29, "CostPerItem": 2.28, "Items over $4": "Garbage bags, pork chops, blueberries", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Cereal, Dairy, Fruit, Household supplies, Meat (beef, pork), Pasta, Vegetables"}, {"Date": "2025-12-30", "Store": "Festival", "Total Cost": 41.32, "Number of Items": 13, "CostPerItem": 3.18, "Items over $4": "bagels, mini cucumbers", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Fruit, Sweets, Vegetables"}, {"Date": "2026-01-10", "Store": "People's Food Co-op", "Total Cost": 30.72, "Number of Items": 11, "CostPerItem": 2.79, "Items over $4": "bone broth, butter", "Type of Food Purchased": "Dairy, Pasta"}, {"Date": "2026-01-11", "Store": "Festival", "Total Cost": 21.09, "Number of Items": 5, "CostPerItem": 4.22, "Items over $4": "household, soda", "Type of Food Purchased": "Dairy, Household supplies, Soda"}, {"Date": "2026-01-22", "Store": "People's Food Co-op", "Total Cost": 26.75, "Number of Items": 6, "CostPerItem": 4.46, "Items over $4": "Sushi, butter, eggs", "Type of Food Purchased": "Dairy, Eggs, Fruit"}, {"Date": "2026-01-28", "Store": "Hy Vee", "Total Cost": 85.53, "Number of Items": 36, "CostPerItem": 2.38, "Items over $4": "String cheese, bagels, chocolate syrup, english muffins, ham, salami ", "Type of Food Purchased": "Beans, Bread and Bagels, Canned Goods, Crackers, Dairy, Eggs, Fruit, Vegetables"}, {"Date": "2026-01-22", "Store": "Aldi", "Total Cost": 59.53, "Number of Items": 22, "CostPerItem": 2.71, "Items over $4": "Chicken breasts, chicken nuggets", "Type of Food Purchased": "Bread and Bagels, Eggs, Frozen food, Fruit, Granola bars, Meat (beef, pork), Poultry"}, {"Date": "2026-02-01", "Store": "Aldi", "Total Cost": 120.31, "Number of Items": 39, "CostPerItem": 3.08, "Items over $4": "Hash browns, ground beef, Butter", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Frozen food, Fruit, Granola bars, Meat (beef, pork), Nuts & Trail mix, Vegetables"}, {"Date": "2026-02-01", "Store": "Festival", "Total Cost": 21.75, "Number of Items": 6, "CostPerItem": 3.62, "Items over $4": "Soda", "Type of Food Purchased": "Canned Goods, Soda"}, {"Date": "2026-02-10", "Store": "People's Food Co-op", "Total Cost": 23.1, "Number of Items": 6, "CostPerItem": 3.85, "Items over $4": "Eggs, tofu", "Type of Food Purchased": "Eggs, Fruit"}, {"Date": "2026-02-19", "Store": "Aldi", "Total Cost": 127.76, "Number of Items": 43, "CostPerItem": 2.97, "Items over $4": "Chicken nuggets, beef, ham, fish, eggs, pistachios, ", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Fish, Frozen food, Fruit, Granola bars, Meat (beef, pork), Nuts & Trail mix, Vegetables"}, {"Date": "2026-02-10", "Store": "Aldi", "Total Cost": 115.32, "Number of Items": 37, "CostPerItem": 3.12, "Items over $4": "trail mix, chips, crab cakes, has browns, frozen chicken, chicken drummies", "Type of Food Purchased": "Baking, Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Frozen food, Fruit, Granola bars, Nuts & Trail mix, Poultry, Vegetables"}, {"Date": "2026-02-10", "Store": "Festival", "Total Cost": 39.46, "Number of Items": 8, "CostPerItem": 4.93, "Items over $4": "soda, coffee mate, bagels", "Type of Food Purchased": "Bread and Bagels, Soda"}, {"Date": "2026-02-21", "Store": "Target", "Total Cost": 48.56, "Number of Items": 11, "CostPerItem": 4.41, "Items over $4": "Soda, eggs", "Type of Food Purchased": "Bread and Bagels, Cereal, Eggs"}, {"Date": "2026-02-25", "Store": "Kwik Trip", "Total Cost": 11.6, "Number of Items": 4, "CostPerItem": 2.9, "Items over $4": "", "Type of Food Purchased": "Dairy, Fruit, Meat (beef, pork)"}, {"Date": "2026-02-27", "Store": "People's Food Co-op", "Total Cost": 21.16, "Number of Items": 4, "CostPerItem": 5.29, "Items over $4": "Bananas, eggs, butter", "Type of Food Purchased": "Dairy, Eggs, Fruit"}, {"Date": "2026-03-03", "Store": "Aldi", "Total Cost": 107.35, "Number of Items": 37, "CostPerItem": 2.9, "Items over $4": "Hash browns, ground beef, pistachios, ", "Type of Food Purchased": "Bread and Bagels, Dairy, Deli meat, Eggs, Frozen food, Fruit, Granola bars, Meat (beef, pork), Nuts & Trail mix, Poultry, Vegetables"}, {"Date": "2026-03-03", "Store": "Menards", "Total Cost": 49.21, "Number of Items": 18, "CostPerItem": 2.73, "Items over $4": "Cereal, peanut butter", "Type of Food Purchased": "Baking, Cereal, Sweets"}, {"Date": "2026-03-12", "Store": "People's Food Co-op", "Total Cost": 38.64, "Number of Items": 6, "CostPerItem": 6.44, "Items over $4": "Mayo, bread, bacon, eggs, english muffin", "Type of Food Purchased": "Bread and Bagels, Dairy, Eggs, Meat (beef, pork)"}, {"Date": "2026-03-13", "Store": "Aldi", "Total Cost": 61.22, "Number of Items": 21, "CostPerItem": 2.92, "Items over $4": "Seafood mix, pistachios, hash browns", "Type of Food Purchased": "Bread and Bagels, Crackers, Dairy, Deli meat, Fish, Nuts & Trail mix, Pasta, Vegetables"}, {"Date": "2026-03-07", "Store": "Festival", "Total Cost": 55.02, "Number of Items": 15, "CostPerItem": 3.67, "Items over $4": "Better than bouillon, soda, pizza", "Type of Food Purchased": "Baking, Frozen food, Soda, Vegetables"}, {"Date": "2025-12-30", "Store": "People's Food Co-op", "Total Cost": 20.92, "Number of Items": 14, "CostPerItem": 1.49, "Items over $4": "heavy whipping cream, lemon curd", "Type of Food Purchased": "Dairy, Eggs"}, {"Date": "2026-02-21", "Store": "People's Food Co-op", "Total Cost": 21.22, "Number of Items": 6, "CostPerItem": 3.54, "Items over $4": "Apple cider", "Type of Food Purchased": "Eggs, Vegetables"}, {"Date": "2026-03-21", "Store": "Aldi", "Total Cost": 140.77, "Number of Items": 50, "CostPerItem": 2.82, "Items over $4": "Toilet paper, cod, cereal, hash browns, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Fish, Frozen food, Fruit, Granola bars, Household supplies, Vegetables"}, {"Date": "2026-03-21", "Store": "People's Food Co-op", "Total Cost": 30.1, "Number of Items": 11, "CostPerItem": 2.74, "Items over $4": "Popping corn, butter", "Type of Food Purchased": "Bulk, Dairy, Fruit, Pasta"}, {"Date": "2026-03-29", "Store": "Aldi", "Total Cost": 128.98, "Number of Items": 47, "CostPerItem": 2.74, "Items over $4": "Honey ham, ground beef, pistachios ", "Type of Food Purchased": "Baking, Bread and Bagels, Chips & salty snacks, Crackers, Dairy, Deli meat, Eggs, Frozen food, Fruit, Granola bars, Meat (beef, pork), Nuts & Trail mix, Pasta, Vegetables"}, {"Date": "2026-03-31", "Store": "Festival", "Total Cost": 75.6, "Number of Items": 16, "CostPerItem": 4.72, "Items over $4": "Meat loaf, hot dogs, cereal, soda, ice cream", "Type of Food Purchased": "Cereal, Fruit, Meat (beef, pork), Soda, Sweets"}, {"Date": "2026-04-03", "Store": "Festival", "Total Cost": 96.34, "Number of Items": 31, "CostPerItem": 3.11, "Items over $4": "Soda, pizza, chocolate syrup, caramel syrup", "Type of Food Purchased": "Canned Goods, Crackers, Fruit, Pasta, Soda"}, {"Date": "2026-04-12", "Store": "Aldi", "Total Cost": 97.51, "Number of Items": 35, "CostPerItem": 2.79, "Items over $4": "Hash browns, chips, toilet paper", "Type of Food Purchased": "Bread and Bagels, Canned Goods, Cereal, Chips & salty snacks, Dairy, Frozen food, Fruit, Granola bars, Household supplies, Soda, Vegetables"}, {"Date": "2026-04-17", "Store": "Aldi", "Total Cost": 57.33, "Number of Items": 19, "CostPerItem": 3.02, "Items over $4": "Yogurt, kiwi, ", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Crackers, Dairy, Deli meat, Frozen food, Fruit, Granola bars, Vegetables"}, {"Date": "2026-04-17", "Store": "People's Food Co-op", "Total Cost": 49.0, "Number of Items": 13, "CostPerItem": 3.77, "Items over $4": "Butter, coffee, seeds", "Type of Food Purchased": "Bread and Bagels, Bulk, Dairy, Eggs, Fruit, Vegetables"}, {"Date": "2026-04-19", "Store": "Kwik Trip", "Total Cost": 16.17, "Number of Items": 5, "CostPerItem": 3.23, "Items over $4": "Ground beef", "Type of Food Purchased": "Fruit, Meat (beef, pork), Vegetables"}, {"Date": "2026-04-21", "Store": "Aldi", "Total Cost": 46.21, "Number of Items": 14, "CostPerItem": 3.3, "Items over $4": "Pork chips, chickdn breast, pasta", "Type of Food Purchased": "Bread and Bagels, Chips & salty snacks, Dairy, Meat (beef, pork), Pasta"}, {"Date": "2026-04-28", "Store": "Festival", "Total Cost": 11.29, "Number of Items": 4, "CostPerItem": 2.82, "Items over $4": "Coffeemate", "Type of Food Purchased": ""}, {"Date": "2026-04-28", "Store": "Aldi", "Total Cost": 120.96, "Number of Items": 35, "CostPerItem": 3.46, "Items over $4": "Toilet paper, heavy cream, chicken nuggets, grapes, m&m, kiwi, sparkling water", "Type of Food Purchased": "Bread and Bagels, Cereal, Chips & salty snacks, Dairy, Deli meat, Eggs, Frozen food, Fruit, Granola bars, Household supplies, Oils, Sweets, Vegetables"}, {"Date": "2026-05-03", "Store": "Aldi", "Total Cost": 87.43, "Number of Items": 30, "CostPerItem": 2.91, "Items over $4": "Frozen chicken breast, hash browns, ", "Type of Food Purchased": "Bread and Bagels, Cereal, Dairy, Deli meat, Frozen food, Fruit, Granola bars, Poultry, Vegetables"}], "months": ["2023-01", "2023-02", "2023-03", "2023-04", "2023-09", "2023-10", "2023-11", "2023-12", "2024-05", "2024-06", "2024-07", "2024-08", "2024-09", "2024-10", "2024-11", "2024-12", "2025-01", "2025-02", "2025-03", "2025-04", "2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"], "mstore": {"Aldi": [236.07, 234.02, 49.09, 220.53, 0.0, 233.38, 94.69, 138.9, 251.37, 320.9, 261.07, 104.46, 325.67, 85.57, 123.41, 243.74, 98.2, 66.38, 263.99, 245.53, 211.45, 161.39, 227.99, 266.93, 277.99, 312.36, 198.96, 153.34, 208.62, 363.39, 438.32, 322.01, 87.43], "People's Food Co-op": [54.53, 23.56, 20.76, 61.67, 37.07, 102.54, 29.43, 38.45, 18.18, 43.34, 19.33, 23.61, 44.4, 0.0, 48.08, 16.15, 12.67, 56.28, 35.8, 20.77, 47.58, 14.99, 92.05, 112.5, 58.97, 25.07, 68.28, 20.92, 57.47, 65.48, 68.74, 49.0, 0.0], "Festival": [111.98, 56.9, 246.95, 200.8, 0.0, 44.76, 65.96, 0.0, 81.1, 0.0, 0.0, 75.26, 155.75, 111.12, 128.53, 83.21, 26.96, 199.15, 100.58, 90.33, 191.49, 228.38, 176.16, 88.03, 79.17, 68.28, 138.74, 187.45, 21.09, 61.21, 130.62, 107.63, 0.0], "Kwik Trip": [2.29, 0.0, 12.18, 0.0, 12.56, 43.39, 58.52, 8.93, 0.0, 4.98, 0.0, 0.0, 0.0, 0.0, 0.0, 4.16, 0.0, 0.0, 0.0, 10.73, 0.0, 27.73, 0.0, 0.0, 19.28, 7.48, 30.01, 33.98, 0.0, 11.6, 0.0, 16.17, 0.0], "Walmart": [0.0, 40.08, 0.0, 0.0, 0.0, 91.55, 108.84, 71.87, 228.5, 85.48, 204.06, 47.41, 64.44, 0.0, 101.0, 112.52, 105.09, 0.0, 0.0, 0.0, 98.13, 0.0, 113.91, 0.0, 0.0, 0.0, 0.0, 0.0, 21.98, 0.0, 0.0, 0.0, 0.0], "Hy Vee": [0.0, 0.0, 0.0, 34.59, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 142.35, 151.78, 101.41, 84.88, 77.19, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 64.49, 85.53, 0.0, 0.0, 0.0, 0.0], "Menards": [29.95, 0.0, 0.0, 0.0, 23.49, 17.42, 0.0, 34.85, 0.0, 0.0, 0.0, 0.0, 35.86, 0.0, 0.0, 43.39, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 49.21, 0.0, 0.0], "Target": [0.0, 0.0, 0.0, 33.23, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 61.83, 0.0, 0.0, 0.0, 0.0, 0.0, 48.56, 0.0, 0.0, 0.0]}, "mcpi": {"Aldi": [2.27, 2.49, 2.045, 2.535, null, 2.122, 1.722, 1.828, 3.103, 2.999, 2.869, 2.223, 2.293, 2.593, 2.328, 2.739, 2.455, 1.952, 2.64, 2.64, 2.978, 2.989, 2.682, 2.84, 2.504, 2.647, 2.618, 3.007, 2.709, 3.054, 2.828, 3.126, 2.914], "People's Food Co-op": [3.635, 4.712, 5.19, 3.854, 3.707, 2.93, 2.452, 3.845, 4.545, 3.94, 2.761, 3.373, 3.171, null, 3.698, 2.692, 3.168, 2.558, 3.978, 5.192, 3.172, 1.249, 3.835, 4.167, 3.686, 4.178, 4.016, 1.494, 3.381, 4.093, 4.044, 3.769, null], "Festival": [3.861, 3.347, 3.579, 3.862, null, 2.798, 3.141, null, 4.506, null, null, 3.01, 4.099, 3.832, 3.382, 4.379, 2.074, 3.265, 3.245, 4.301, 3.419, 3.938, 3.67, 3.521, 3.442, 3.793, 3.468, 3.605, 4.218, 4.372, 4.214, 3.075, null], "Kwik Trip": [2.29, null, 2.03, null, 3.14, 3.338, 2.787, 1.786, null, 2.49, null, null, null, null, null, 1.387, null, null, null, 2.682, null, 3.961, null, null, 3.856, 3.74, 3.334, 4.248, null, 2.9, null, 3.234, null], "Walmart": [null, 3.083, null, null, null, 2.953, 3.201, 2.764, 3.36, 3.717, 2.685, 2.963, 4.028, null, 2.886, 4.167, 3.624, null, null, null, 3.925, null, 4.219, null, null, null, null, null, 2.198, null, null, null, null], "Hy Vee": [null, null, null, 3.145, null, null, null, null, null, null, null, null, null, null, null, null, 3.029, 2.71, 3.169, 2.294, 2.757, null, null, null, null, null, null, 2.08, 2.376, null, null, null, null], "Menards": [2.496, null, null, null, 2.936, 4.355, null, 4.356, null, null, null, null, 2.241, null, null, 3.945, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 2.734, null, null], "Target": [null, null, null, 3.323, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, 3.092, null, null, null, null, null, 4.415, null, null, null]}, "magg": {"2023-01": {"cpi": 2.701, "spend": 43.48, "items": 16.1}, "2023-02": {"cpi": 2.749, "spend": 50.65, "items": 18.4}, "2023-03": {"cpi": 3.194, "spend": 41.12, "items": 12.9}, "2023-04": {"cpi": 3.13, "spend": 68.85, "items": 22.0}, "2023-09": {"cpi": 3.324, "spend": 24.37, "items": 7.3}, "2023-10": {"cpi": 2.55, "spend": 41.0, "items": 16.1}, "2023-11": {"cpi": 2.5, "spend": 29.79, "items": 11.9}, "2023-12": {"cpi": 2.344, "spend": 48.83, "items": 20.8}, "2024-05": {"cpi": 3.387, "spend": 82.74, "items": 24.4}, "2024-06": {"cpi": 3.18, "spend": 64.96, "items": 20.4}, "2024-07": {"cpi": 2.784, "spend": 69.21, "items": 24.9}, "2024-08": {"cpi": 2.639, "spend": 62.69, "items": 23.8}, "2024-09": {"cpi": 2.77, "spend": 69.57, "items": 25.1}, "2024-10": {"cpi": 3.172, "spend": 98.34, "items": 31.0}, "2024-11": {"cpi": 2.885, "spend": 66.84, "items": 23.2}, "2024-12": {"cpi": 3.246, "spend": 41.93, "items": 12.9}, "2025-01": {"cpi": 2.897, "spend": 64.21, "items": 22.2}, "2025-02": {"cpi": 2.738, "spend": 78.93, "items": 28.8}, "2025-03": {"cpi": 2.917, "spend": 55.75, "items": 19.1}, "2025-04": {"cpi": 2.844, "spend": 64.61, "items": 22.7}, "2025-05": {"cpi": 3.209, "spend": 69.54, "items": 21.7}, "2025-06": {"cpi": 3.301, "spend": 43.25, "items": 13.1}, "2025-07": {"cpi": 3.316, "spend": 55.46, "items": 16.7}, "2025-08": {"cpi": 3.188, "spend": 52.93, "items": 16.6}, "2025-09": {"cpi": 2.809, "spend": 43.54, "items": 15.5}, "2025-10": {"cpi": 2.869, "spend": 41.32, "items": 14.4}, "2025-11": {"cpi": 3.07, "spend": 43.6, "items": 14.2}, "2025-12": {"cpi": 2.95, "spend": 51.13, "items": 17.3}, "2026-01": {"cpi": 2.722, "spend": 49.34, "items": 18.1}, "2026-02": {"cpi": 3.355, "spend": 55.02, "items": 16.4}, "2026-03": {"cpi": 3.108, "spend": 76.32, "items": 24.6}, "2026-04": {"cpi": 3.172, "spend": 61.85, "items": 19.5}, "2026-05": {"cpi": 2.914, "spend": 87.43, "items": 30.0}}, "bstore": [{"Store": "Aldi", "spend": 6827.15, "trips": 97, "items": 2604, "cpi": 2.62, "at": 70.38}, {"Store": "Festival", "spend": 3257.59, "trips": 54, "items": 902, "cpi": 3.61, "at": 60.33}, {"Store": "Walmart", "spend": 1494.86, "trips": 22, "items": 456, "cpi": 3.28, "at": 67.95}, {"Store": "People's Food Co-op", "spend": 1387.67, "trips": 45, "items": 402, "cpi": 3.45, "at": 30.84}, {"Store": "Hy Vee", "spend": 742.22, "trips": 9, "items": 278, "cpi": 2.67, "at": 82.47}, {"Store": "Kwik Trip", "spend": 303.99, "trips": 27, "items": 99, "cpi": 3.07, "at": 11.26}, {"Store": "Menards", "spend": 234.17, "trips": 7, "items": 77, "cpi": 3.04, "at": 33.45}, {"Store": "Target", "spend": 143.62, "trips": 3, "items": 41, "cpi": 3.5, "at": 47.87}], "byear": {"2023": {"spend": 2925.78, "trips": 67, "items": 1068, "cpi": 2.74, "at": 43.67}, "2024": {"spend": 3496.05, "trips": 54, "items": 1165, "cpi": 3.0, "at": 64.74}, "2025": {"spend": 5755.38, "trips": 107, "items": 1910, "cpi": 3.01, "at": 53.79}, "2026": {"spend": 2214.06, "trips": 36, "items": 716, "cpi": 3.09, "at": 61.5}}, "sc": {"Aldi": "#378ADD", "People's Food Co-op": "#1D9E75", "Festival": "#D85A30", "Kwik Trip": "#BA7517", "Walmart": "#534AB7", "Hy Vee": "#D4537E", "Menards": "#639922", "Target": "#888780"}, "stores": ["Aldi", "People's Food Co-op", "Festival", "Kwik Trip", "Walmart", "Hy Vee", "Menards", "Target"], "pie": {"Aldi": 6827.15, "Festival": 3257.59, "Walmart": 1494.86, "People's Food Co-op": 1387.67, "Hy Vee": 742.22, "Kwik Trip": 303.99, "Menards": 234.17, "Target": 143.62}, "food_cats": ["Fruit", "Dairy", "Bread and Bagels", "Vegetables", "Eggs", "Meat (beef, pork)", "Deli meat", "Chips & salty snacks", "Crackers", "Cereal", "Sweets", "Frozen food", "Pasta", "Nuts & Trail mix", "Poultry", "Fish", "Canned Goods", "Baking", "Household supplies", "Granola bars"], "food_counts": {"Fruit": 180, "Dairy": 162, "Bread and Bagels": 146, "Vegetables": 138, "Eggs": 104, "Meat (beef, pork)": 72, "Deli meat": 62, "Chips & salty snacks": 55, "Crackers": 54, "Cereal": 54, "Sweets": 51, "Frozen food": 50, "Pasta": 43, "Nuts & Trail mix": 38, "Poultry": 31, "Fish": 21, "Canned Goods": 21, "Baking": 19, "Household supplies": 14, "Granola bars": 14}, "store_food": {"Aldi": {"Bread and Bagels": 81, "Dairy": 80, "Nuts & Trail mix": 33, "Poultry": 16, "Vegetables": 77, "Eggs": 52, "Fruit": 82, "Meat (beef, pork)": 32, "Sweets": 24, "Crackers": 32, "Oils": 5, "Pasta": 18, "Beans": 3, "Deli meat": 47, "Chips & salty snacks": 38, "Cereal": 33, "Frozen food": 40, "Fish": 6, "Household supplies": 9, "Baking": 9, "Canned Goods": 9, "Granola bars": 14, "Soda": 2}, "People's Food Co-op": {"Meat (beef, pork)": 5, "Vegetables": 18, "Eggs": 21, "Pasta": 9, "Dairy": 15, "Fruit": 28, "Bread and Bagels": 16, "Sweets": 9, "Poultry": 3, "Cereal": 1, "Bulk": 5, "Household supplies": 1, "Oils": 1, "Deli meat": 1, "Frozen food": 1, "Baking": 1, "Beans": 1, "Canned Goods": 1}, "Festival": {"Crackers": 13, "Dairy": 29, "Eggs": 13, "Fruit": 34, "Poultry": 5, "Vegetables": 22, "Meat (beef, pork)": 17, "Bread and Bagels": 27, "Nuts & Trail mix": 2, "Deli meat": 9, "Fish": 6, "Sweets": 10, "Cereal": 11, "Chips & salty snacks": 6, "Frozen food": 5, "Pasta": 6, "Beans": 1, "Household supplies": 3, "Baking": 7, "Soda": 9, "Canned Goods": 7}, "Kwik Trip": {"Dairy": 13, "Fruit": 12, "Eggs": 8, "Poultry": 2, "Meat (beef, pork)": 4, "Bread and Bagels": 3, "Vegetables": 2}, "Walmart": {"Crackers": 4, "Dairy": 14, "Fruit": 14, "Poultry": 3, "Vegetables": 9, "Bread and Bagels": 11, "Beans": 1, "Eggs": 4, "Meat (beef, pork)": 8, "Oils": 1, "Pasta": 10, "Chips & salty snacks": 8, "Fish": 6, "Sweets": 5, "Nuts & Trail mix": 2, "Cereal": 3, "Frozen food": 1}, "Hy Vee": {"Crackers": 4, "Deli meat": 5, "Beans": 4, "Bread and Bagels": 6, "Bulk": 1, "Cereal": 3, "Chips & salty snacks": 3, "Dairy": 7, "Fruit": 7, "Meat (beef, pork)": 5, "Sweets": 1, "Vegetables": 8, "Eggs": 4, "Household supplies": 1, "Poultry": 2, "Frozen food": 3, "Oils": 1, "Canned Goods": 4, "Fish": 2, "Soda": 1}, "Menards": {"Meat (beef, pork)": 1, "Fruit": 2, "Nuts & Trail mix": 1, "Dairy": 2, "Eggs": 1, "Fish": 1, "Oils": 1, "Vegetables": 1, "Cereal": 2, "Sweets": 2, "Baking": 1}, "Target": {"Dairy": 2, "Fruit": 1, "Vegetables": 1, "Baking": 1, "Bread and Bagels": 2, "Crackers": 1, "Cereal": 1, "Eggs": 1}}, "over4_top": [["eggs", 41], ["butter", 25], ["grapes", 25], ["soda", 25], ["coffee", 19], ["pistachios", 19], ["oranges", 18], ["hash browns", 17], ["hot dogs", 16], ["ground beef", 13], ["trail mix", 12], ["ice cream", 12], ["cereal", 11], ["toilet paper", 10], ["chicken nuggets", 9], ["apples", 9], ["salami", 9], ["fruit snacks", 9], ["pizza", 8], ["peanut butter", 8], ["cherries", 8], ["bacon", 7], ["string cheese", 7], ["sushi", 7], ["bagels", 7], ["pork chops", 7], ["pears", 6], ["goldfish", 6], ["ham", 6], ["watermelon", 6]], "store_over4": {"Aldi": [["pistachios", 19], ["eggs", 17], ["hash browns", 17], ["grapes", 11], ["oranges", 10], ["trail mix", 10], ["chicken nuggets", 9], ["fruit snacks", 9], ["toilet paper", 8], ["ice cream", 8]], "People's Food Co-op": [["eggs", 15], ["coffee", 13], ["butter", 11], ["chipotle sausage", 5], ["chipotle vegan sausage", 5], ["grapes", 4], ["bacon", 3], ["soy milk", 3], ["rotisserie chicken", 3], ["watermelon", 3]], "Festival": [["soda", 20], ["grapes", 8], ["hot dogs", 7], ["bagels", 6], ["pizza", 5], ["sushi", 5], ["cereal", 5], ["salami", 5], ["apples", 5], ["string cheese", 4]], "Kwik Trip": [["eggs", 4], ["turkey", 2], ["milk", 2], ["snacks for class with students. also ham and cheese for office", 1], ["mulk", 1], ["pizza", 1], ["burger", 1], ["soup", 1], ["chicken", 1], ["butter", 1]], "Walmart": [["cereal", 4], ["oranges", 3], ["ice cream", 3], ["butter", 3], ["soda", 3], ["granola bars", 2], ["soy milk", 2], ["ketchup", 2], ["coke zero", 2], ["almonds", 2]], "Hy Vee": [["salami", 3], ["ham", 3], ["peanut butter", 2], ["butter", 2], ["ground beef", 2], ["shrimp", 2], ["goldfish", 1], ["squirt", 1], ["mayonnaise", 1], ["coffee", 1]], "Menards": [["grana bars", 1], ["hot sticks", 1], ["gum", 1], ["coffee creamer 5.28", 1], ["dried mango", 1], ["juice boxes", 1], ["trail mix", 1], ["frosted flakes", 1], ["lucky charms", 1], ["cereal", 1]], "Target": [["peanut butter", 1], ["butter", 1], ["granola bars", 1], ["soda", 1], ["eggs", 1]]}, "store_cpi_by_year": {"all": {"Aldi": {"cpi": 2.62, "trips": 97, "spend": 6827.15, "items": 2604}, "People's Food Co-op": {"cpi": 3.45, "trips": 45, "spend": 1387.67, "items": 402}, "Festival": {"cpi": 3.61, "trips": 54, "spend": 3257.59, "items": 902}, "Kwik Trip": {"cpi": 3.07, "trips": 27, "spend": 303.99, "items": 99}, "Walmart": {"cpi": 3.28, "trips": 22, "spend": 1494.86, "items": 456}, "Hy Vee": {"cpi": 2.67, "trips": 9, "spend": 742.22, "items": 278}, "Menards": {"cpi": 3.04, "trips": 7, "spend": 234.17, "items": 77}, "Target": {"cpi": 3.5, "trips": 3, "spend": 143.62, "items": 41}}, "2023": {"Aldi": {"cpi": 2.19, "trips": 20, "spend": 1206.68, "items": 550}, "People's Food Co-op": {"cpi": 3.44, "trips": 11, "spend": 368.01, "items": 107}, "Festival": {"cpi": 3.57, "trips": 13, "spend": 727.35, "items": 204}, "Kwik Trip": {"cpi": 2.76, "trips": 12, "spend": 137.87, "items": 50}, "Walmart": {"cpi": 3.0, "trips": 5, "spend": 312.34, "items": 104}, "Hy Vee": {"cpi": 3.14, "trips": 1, "spend": 34.59, "items": 11}, "Menards": {"cpi": 3.3, "trips": 4, "spend": 105.71, "items": 32}, "Target": {"cpi": 3.32, "trips": 1, "spend": 33.23, "items": 10}}, "2024": {"Aldi": {"cpi": 2.67, "trips": 22, "spend": 1716.19, "items": 643}, "People's Food Co-op": {"cpi": 3.44, "trips": 9, "spend": 213.09, "items": 62}, "Festival": {"cpi": 3.8, "trips": 8, "spend": 634.97, "items": 167}, "Kwik Trip": {"cpi": 1.83, "trips": 2, "spend": 9.14, "items": 5}, "Walmart": {"cpi": 3.23, "trips": 11, "spend": 843.41, "items": 261}, "Menards": {"cpi": 2.94, "trips": 2, "spend": 79.25, "items": 27}}, "2025": {"Aldi": {"cpi": 2.68, "trips": 40, "spend": 2484.51, "items": 927}, "People's Food Co-op": {"cpi": 3.33, "trips": 17, "spend": 565.88, "items": 170}, "Festival": {"cpi": 3.53, "trips": 26, "spend": 1574.72, "items": 446}, "Kwik Trip": {"cpi": 3.69, "trips": 11, "spend": 129.21, "items": 35}, "Walmart": {"cpi": 3.92, "trips": 5, "spend": 317.13, "items": 81}, "Hy Vee": {"cpi": 2.69, "trips": 7, "spend": 622.1, "items": 231}, "Target": {"cpi": 3.09, "trips": 1, "spend": 61.83, "items": 20}}, "2026": {"Aldi": {"cpi": 2.93, "trips": 15, "spend": 1419.77, "items": 484}, "People's Food Co-op": {"cpi": 3.82, "trips": 8, "spend": 240.69, "items": 63}, "Festival": {"cpi": 3.77, "trips": 7, "spend": 320.55, "items": 85}, "Kwik Trip": {"cpi": 3.09, "trips": 2, "spend": 27.77, "items": 9}, "Walmart": {"cpi": 2.2, "trips": 1, "spend": 21.98, "items": 10}, "Hy Vee": {"cpi": 2.38, "trips": 1, "spend": 85.53, "items": 36}, "Menards": {"cpi": 2.73, "trips": 1, "spend": 49.21, "items": 18}, "Target": {"cpi": 4.41, "trips": 1, "spend": 48.56, "items": 11}}}, "summary": {"spend": 14391.27, "trips": 264, "items": 4859, "cpi": 2.96, "at": 54.51}};
+const MLABELS = ["Jan", "Feb", "Mar", "Apr", "Sep", "Oct", "Nov", "Dec", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May"];
+const SC = DATA.sc;
+const STORES = DATA.stores;
+const MONTHS = DATA.months;
+const MN = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const charts = {};
+
+function dc(id) { if (charts[id]) { charts[id].destroy(); delete charts[id]; } }
+function mLabel(m) { return MN[parseInt(m.split('-')[1])]; }
+
+function sw(id, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('on'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+  document.getElementById('p-' + id).classList.add('on');
+  btn.classList.add('on');
+  if (id==='ov') renderOv();
+  if (id==='st') renderSt();
+  if (id==='cpi') renderCpi();
+  if (id==='tr') renderTr();
+  if (id==='tp') renderTp();
+  if (id==='fd') renderFd();
+  if (id==='o4') renderO4();
+}
+
+function renderOv() {
+  const yr = document.getElementById('ov-yr').value;
+  let spend,trips,items,cpi,at;
+  if (yr==='all') { const s=DATA.summary; spend=s.spend;trips=s.trips;items=s.items;cpi=s.cpi;at=s.at; }
+  else { const y=DATA.byear[yr]; if(!y) return; spend=y.spend;trips=y.trips;items=y.items;cpi=y.cpi;at=y.at; }
+  document.getElementById('ov-yr-badge').textContent = yr==='all'?'All years':yr;
+  document.getElementById('ov-m').innerHTML =
+    '<div class="mc"><p class="ml">Total spent</p><p class="mv">$'+spend.toLocaleString('en',{maximumFractionDigits:0})+'</p></div>'+
+    '<div class="mc"><p class="ml">Trips</p><p class="mv">'+trips+'</p></div>'+
+    '<div class="mc"><p class="ml">Avg/trip</p><p class="mv">$'+at.toFixed(2)+'</p></div>'+
+    '<div class="mc"><p class="ml">Avg $/item</p><p class="mv">$'+cpi.toFixed(2)+'</p></div>'+
+    '<div class="mc"><p class="ml">Total items</p><p class="mv">'+items.toLocaleString()+'</p></div>';
+  const yrMonths = yr==='all'?MONTHS:MONTHS.filter(m=>m.startsWith(yr));
+  const yLabels = yrMonths.map(m=>mLabel(m));
+  const idxs = yrMonths.map(m=>MONTHS.indexOf(m));
+  document.getElementById('ov-lg').innerHTML = STORES.map(s=>'<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:'+SC[s]+'"></span>'+s+'</span>').join('');
+  // Build tick labels: for all-time view, append year below Jan (or first month of each year)
+  const tickLabels = yrMonths.map((m, i) => {
+    const [y, mo] = m.split('-');
+    const label = MN[parseInt(mo)];
+    if (yr !== 'all') return label;
+    // Show year on first month of each year group
+    const prevYear = i > 0 ? yrMonths[i-1].split('-')[0] : null;
+    return y !== prevYear ? [label, y] : label;
+  });
+
+  dc('ov');
+  charts['ov'] = new Chart(document.getElementById('ov-c'), {
+    type:'bar',
+    data:{labels:tickLabels,datasets:STORES.map(s=>({label:s,data:idxs.map(i=>DATA.mstore[s][i]),backgroundColor:SC[s]+'bb',borderWidth:0}))},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},
+      scales:{x:{stacked:true,ticks:{autoSkip:false,maxRotation:0,font:{size:10}}},y:{stacked:true,ticks:{callback:v=>'$'+v}}}}
+  });
+  dc('ov-pie');
+  const pL=Object.keys(DATA.pie), pV=Object.values(DATA.pie);
+  const pC=pL.map(s=>SC[s]||'#aaa');
+  const tot=pV.reduce((a,b)=>a+b,0);
+  charts['ov-pie'] = new Chart(document.getElementById('ov-pie'), {
+    type:'pie',
+    data:{labels:pL,datasets:[{data:pV,backgroundColor:pC.map(c=>c+'cc'),borderColor:'#fff',borderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'right',labels:{font:{size:12},
+      generateLabels:function(chart){const ds=chart.data.datasets[0];return chart.data.labels.map((label,i)=>({text:label+': '+(ds.data[i]/tot*100).toFixed(1)+'%',fillStyle:ds.backgroundColor[i],strokeStyle:'#fff',lineWidth:1,hidden:false,index:i}));}
+    }}}}
+  });
+}
+
+function getStoreDataForYear(yr) {
+  const byYear = DATA.store_cpi_by_year[yr] || {};
+  return STORES.filter(s => byYear[s]).map(s => ({ store:s, ...byYear[s] }));
+}
+
+function renderSt() {
+  const yr = document.getElementById('st-yr').value;
+  const rows = getStoreDataForYear(yr);
+  const labels = rows.map(r=>r.store);
+  const spends = rows.map(r=>r.spend);
+  const tot = spends.reduce((a,b)=>a+b,0);
+  document.getElementById('st-m').innerHTML = rows.map(r=>
+    '<div class="mc"><p class="ml" style="font-size:11px">'+r.store+'</p>'+
+    '<p class="mv" style="font-size:15px">$'+r.spend.toLocaleString('en',{maximumFractionDigits:0})+'</p>'+
+    '<p class="ms">'+r.trips+' trips · $'+r.cpi+'/item</p></div>'
+  ).join('');
+  dc('st-s');
+  charts['st-s'] = new Chart(document.getElementById('st-s'), {
+    type:'bar',
+    data:{labels,datasets:[{label:'Total',data:spends,backgroundColor:labels.map(s=>SC[s]+'bb'),borderWidth:0}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{callback:v=>'$'+v}}}}
+  });
+  dc('st-pie');
+  charts['st-pie'] = new Chart(document.getElementById('st-pie'), {
+    type:'pie',
+    data:{labels,datasets:[{data:spends,backgroundColor:labels.map(s=>(SC[s]||'#aaa')+'cc'),borderColor:'#fff',borderWidth:2}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{font:{size:11},
+      generateLabels:function(chart){const ds=chart.data.datasets[0];return chart.data.labels.map((label,i)=>({text:label+': '+(ds.data[i]/tot*100).toFixed(1)+'%',fillStyle:ds.backgroundColor[i],strokeStyle:'#fff',lineWidth:1,hidden:false,index:i}));}
+    }}}}
+  });
+}
+
+function renderCpi() {
+  const yr = document.getElementById('cpi-yr').value;
+  const byYear = DATA.store_cpi_by_year[yr] || {};
+  const active = STORES.filter(s => byYear[s]);
+  const vals = active.map(s => byYear[s].cpi);
+  const tripCounts = active.map(s => byYear[s].trips);
+  const itemCounts = active.map(s => byYear[s].items || '—');
+  const minVal = Math.max(0, Math.floor(Math.min(...vals)*10)/10 - 0.2);
+  const maxVal = Math.ceil(Math.max(...vals)*10)/10 + 0.5;
+
+  dc('cpi-c');
+
+  // custom plugin to draw labels above bars
+  const labelPlugin = {
+    id: 'topLabels',
+    afterDatasetsDraw(chart) {
+      const ctx = chart.ctx;
+      chart.data.datasets[0].data.forEach((val, i) => {
+        const meta = chart.getDatasetMeta(0);
+        const bar = meta.data[i];
+        const trips = tripCounts[i];
+        const items = itemCounts[i];
+        ctx.save();
+        ctx.fillStyle = '#555';
+        ctx.font = '11px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(trips + ' trips', bar.x, bar.y - 18);
+        ctx.fillStyle = '#aaa';
+        ctx.font = '10px -apple-system, sans-serif';
+        ctx.fillText(items + ' items', bar.x, bar.y - 6);
+        ctx.restore();
+      });
+    }
+  };
+
+  charts['cpi-c'] = new Chart(document.getElementById('cpi-c'), {
+    type:'bar',
+    data:{labels:active,datasets:[{label:'$/item',data:vals,backgroundColor:active.map(s=>SC[s]+'cc'),borderColor:active.map(s=>SC[s]),borderWidth:1,borderRadius:4,barThickness:32}]},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      layout:{padding:{top:40}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' $'+ctx.raw.toFixed(2)+' per item'}}},
+      scales:{
+        x:{ticks:{font:{size:12}}},
+        y:{min:minVal,max:maxVal,ticks:{callback:v=>'$'+v.toFixed(2),font:{size:11}},grid:{color:'#f0f0ee'}}
+      }
+    },
+    plugins:[labelPlugin]
+  });
+
+  let detail = '<table><thead><tr><th>Store</th><th style="text-align:right">$/item</th><th style="text-align:right">Trips</th><th style="text-align:right">Items bought</th><th style="text-align:right">Total spent</th></tr></thead><tbody>';
+  active.slice().sort((a,b)=>byYear[a].cpi-byYear[b].cpi).forEach(s => {
+    const v = byYear[s];
+    const dot = '<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:'+SC[s]+';margin-right:6px"></span>';
+    detail += '<tr><td>'+dot+s+'</td><td style="text-align:right;font-weight:500">$'+v.cpi.toFixed(2)+'</td><td style="text-align:right;color:#888">'+v.trips+'</td><td style="text-align:right;color:#888">'+(v.items||'—')+'</td><td style="text-align:right;color:#888">$'+v.spend.toLocaleString('en',{maximumFractionDigits:0})+'</td></tr>';
+  });
+  document.getElementById('cpi-detail').innerHTML = detail + '</tbody></table>';
+}
+
+function rollingAvg(arr, w) {
+  return arr.map((_,i) => {
+    if (i<w-1) return null;
+    const sl = arr.slice(i-w+1,i+1).filter(v=>v!=null);
+    return sl.length ? +(sl.reduce((a,b)=>a+b,0)/sl.length).toFixed(3) : null;
+  });
+}
+
+function buildStoreCheckboxes() {
+  const wrap = document.getElementById('tr-store-filters');
+  if (wrap.children.length>0) return;
+  STORES.forEach(s => {
+    const id = 'cb-'+s.replace(/[^a-zA-Z0-9]/g,'');
+    const label = document.createElement('label');
+    label.className = 'cb-item';
+    label.innerHTML = '<input type="checkbox" id="'+id+'" checked onchange="renderTr()"><span style="width:8px;height:8px;border-radius:2px;background:'+SC[s]+';margin-right:4px;display:inline-block"></span>'+s;
+    wrap.appendChild(label);
+  });
+}
+
+function linReg(xs, ys) {
+  const n = xs.length;
+  const mx = xs.reduce((a,b)=>a+b,0)/n;
+  const my = ys.reduce((a,b)=>a+b,0)/n;
+  let num=0, den=0;
+  for (let i=0;i<n;i++) { num+=(xs[i]-mx)*(ys[i]-my); den+=(xs[i]-mx)**2; }
+  const slope = den ? num/den : 0;
+  const intercept = my - slope*mx;
+  // r-squared
+  const ssTot = ys.reduce((a,y)=>a+(y-my)**2, 0);
+  const ssRes = ys.reduce((a,y,i)=>a+(y-(intercept+slope*xs[i]))**2, 0);
+  const r2 = ssTot ? 1 - ssRes/ssTot : 0;
+  return {slope, intercept, r2};
+}
+
+function sinFit(xs, ys) {
+  // Fits y = m*x + b + A*sin(2pi*x/T + phi)
+  // Grid search over T and phi; linearise m,b,A,C via least squares for each
+  const n = xs.length;
+  const mean = ys.reduce((a,b)=>a+b,0)/n;
+  let best = null, bestR2 = -Infinity;
+  // Try periods from 4 to 24 in 0.5 steps
+  for (let T = 4; T <= 24; T += 0.5) {
+    for (let pi = 0; pi < 24; pi++) {
+      const phi = pi * 2*Math.PI/24;
+      // Build design matrix columns: [x, 1, sin(2pi*x/T+phi)]
+      // Solve 3x3 normal equations for [m, b, A]
+      const s = xs.map(x => Math.sin(2*Math.PI*x/T + phi));
+      // sums for normal equations
+      let sx=0, sx2=0, ss=0, ss2=0, sxs=0, sy=0, sxy=0, ssy=0;
+      for (let i=0;i<n;i++) {
+        sx+=xs[i]; sx2+=xs[i]*xs[i]; ss+=s[i]; ss2+=s[i]*s[i];
+        sxs+=xs[i]*s[i]; sy+=ys[i]; sxy+=xs[i]*ys[i]; ssy+=s[i]*ys[i];
+      }
+      // 3x3 system: [[sx2,sx,sxs],[sx,n,ss],[sxs,ss,ss2]] * [m,b,A] = [sxy,sy,ssy]
+      const M = [[sx2,sx,sxs],[sx,n,ss],[sxs,ss,ss2]];
+      const rhs = [sxy,sy,ssy];
+      // Cramer's rule for 3x3
+      function det3(a) {
+        return a[0][0]*(a[1][1]*a[2][2]-a[1][2]*a[2][1])
+              -a[0][1]*(a[1][0]*a[2][2]-a[1][2]*a[2][0])
+              +a[0][2]*(a[1][0]*a[2][1]-a[1][1]*a[2][0]);
+      }
+      const D = det3(M);
+      if (Math.abs(D) < 1e-10) continue;
+      function replaceCol(mat, col, vec) {
+        return mat.map((row,i) => row.map((v,j) => j===col ? vec[i] : v));
+      }
+      const m_ = det3(replaceCol(M,0,rhs))/D;
+      const b_ = det3(replaceCol(M,1,rhs))/D;
+      const A_ = det3(replaceCol(M,2,rhs))/D;
+      const fitted = xs.map((x,i) => m_*x + b_ + A_*s[i]);
+      const ssRes = ys.reduce((a,y,i)=>a+(y-fitted[i])**2,0);
+      const ssTot = ys.reduce((a,y)=>a+(y-mean)**2,0);
+      const r2 = ssTot>0 ? 1-ssRes/ssTot : 0;
+      if (r2 > bestR2) {
+        bestR2 = r2;
+        best = {m:m_, b:b_, A:A_, phi, T, r2};
+      }
+    }
+  }
+  return best;
+}
+
+function renderTr() {
+  const m = document.getElementById('tr-m').value;
+  const showRaw = document.getElementById('tr-show-raw').checked;
+  const showRoll = document.getElementById('tr-show-roll').checked;
+  const showReg = document.getElementById('tr-show-reg').checked;
+  const showSin = document.getElementById('tr-show-sin') && document.getElementById('tr-show-sin').checked;
+  const sfWrap = document.getElementById('tr-store-filters');
+  const note = document.getElementById('tr-note');
+  const lgDiv = document.getElementById('tr-lg');
+  dc('tr');
+
+  if (m==='cpi_store') {
+    sfWrap.style.display='flex';
+    note.textContent='Monthly avg cost/item per store.';
+    const activeSt = STORES.filter(s=>{ const cb=document.getElementById('cb-'+s.replace(/[^a-zA-Z0-9]/g,'')); return !cb||cb.checked; });
+    lgDiv.innerHTML = activeSt.map(s=>'<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:'+SC[s]+'"></span>'+s+'</span>').join('');
+    charts['tr'] = new Chart(document.getElementById('tr-c'), {
+      type:'line',
+      data:{labels:MLABELS,datasets:activeSt.map(s=>({label:s,data:DATA.mcpi[s].map(v=>v===0?null:v),borderColor:SC[s],backgroundColor:'transparent',pointRadius:3,borderWidth:2,tension:0.3,spanGaps:true}))},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{autoSkip:true,maxRotation:45,font:{size:10}}},y:{ticks:{callback:v=>'$'+v}}}}
+    });
+    return;
+  }
+
+  sfWrap.style.display='none';
+  const fm = MONTHS.filter(mo=>DATA.magg[mo]);
+  const mLabels2 = fm.map(mo=>mLabel(mo));
+  const vals = fm.map(mo=>DATA.magg[mo][m]);
+  const pfx = m==='items'?'':'$';
+
+  // project 3 months forward
+  const FORECAST_N = 3;
+  const MN_FULL = ['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const extLabels = [...mLabels2];
+  const lastMo = fm[fm.length-1];
+  let [ly,lm] = lastMo.split('-').map(Number);
+  for (let i=0;i<FORECAST_N;i++) {
+    lm++; if(lm>12){lm=1;ly++;}
+    extLabels.push(MN_FULL[lm]+'*');
+  }
+
+  const datasets = [];
+
+  if (showRaw) {
+    datasets.push({
+      label:'Monthly',
+      data:[...vals,...Array(FORECAST_N).fill(null)],
+      borderColor:'#378ADD55',backgroundColor:'transparent',
+      pointRadius:3,pointHoverRadius:5,borderWidth:1.5,tension:0.1,spanGaps:false
+    });
+  }
+
+  const rollColors = ['#D85A30','#BA7517','#1D9E75'];
+  const rollDashes = [[],[6,3],[3,3]];
+  if (showRoll) {
+    [3,4,6].forEach((w,wi) => {
+      const roll = rollingAvg(vals, w);
+      datasets.push({
+        label:w+'-mo avg',
+        data:[...roll,...Array(FORECAST_N).fill(null)],
+        borderColor:rollColors[wi],backgroundColor:'transparent',
+        pointRadius:0,borderWidth:2,tension:0.4,spanGaps:true,
+        borderDash:rollDashes[wi]
+      });
+    });
+  }
+
+  let regAnnotation = null;
+  if (showReg) {
+    const xs = vals.map((_,i)=>i);
+    const {slope, intercept, r2} = linReg(xs, vals);
+    const regLine = [...vals.map((_,i)=>+(intercept+slope*i).toFixed(3)),
+                     ...Array.from({length:FORECAST_N},(_,i)=>+(intercept+slope*(vals.length+i)).toFixed(3))];
+    datasets.push({
+      label:'Linear trend',
+      data:regLine,
+      borderColor:'#534AB7',backgroundColor:'transparent',
+      pointRadius:0,borderWidth:2,tension:0,spanGaps:true,
+      borderDash:[8,4]
+    });
+    const slopeSign = slope >= 0 ? '+' : '';
+    regAnnotation = {
+      eq: 'y = ' + slope.toFixed(4) + 'x ' + (slope>=0?'+':'') + intercept.toFixed(4),
+      r2: 'R² = ' + r2.toFixed(4),
+      dir: slope >= 0 ? 'increasing' : 'decreasing',
+      perMonth: (Math.abs(slope)*100).toFixed(2) + '¢/month'
+    };
+  }
+
+  let sinAnnotation = null;
+  if (showSin) {
+    const sf = sinFit(vals.map((_,i)=>i), vals);
+    const {m:sm, b:sb, A:sA, phi:sPhi, T:sT, r2:sR2} = sf;
+    const sinVal = i => sm*i + sb + sA*Math.sin(2*Math.PI*i/sT + sPhi);
+    const sinLine = [...vals.map((_,i)=>+sinVal(i).toFixed(3)),
+                     ...Array.from({length:FORECAST_N},(_,i)=>+sinVal(vals.length+i).toFixed(3))];
+    datasets.push({
+      label:'Linear+sinusoidal',
+      data:sinLine,
+      borderColor:'#1D9E75',backgroundColor:'transparent',
+      pointRadius:0,borderWidth:2,tension:0,spanGaps:true,
+      borderDash:[4,2]
+    });
+    const trendDir = sm >= 0 ? '+' : '';
+    sinAnnotation = {
+      eq: 'y = '+sm.toFixed(4)+'x + '+sb.toFixed(3)+' + '+sA.toFixed(3)+'·sin(2π·x/'+sT.toFixed(1)+' + '+sPhi.toFixed(3)+')',
+      r2: 'R² = '+sR2.toFixed(4),
+      period: 'Period ≈ '+sT.toFixed(1)+' mo  |  trend: '+trendDir+(sm*100).toFixed(3)+'¢/mo'
+    };
+  }
+
+  // build legend
+  const lgParts = [];
+  if (showRaw) lgParts.push('<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:2px;background:#378ADD55"></span>Monthly</span>');
+  if (showRoll) {
+    [[3,'#D85A30',''],[4,'#BA7517','6,3'],[6,'#1D9E75','3,3']].forEach(([w,c,d])=>{
+      lgParts.push('<span style="display:flex;align-items:center;gap:4px"><svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="'+c+'" stroke-width="2" stroke-dasharray="'+d+'"/></svg>'+w+'-mo avg</span>');
+    });
+  }
+  if (showReg) lgParts.push('<span style="display:flex;align-items:center;gap:4px"><svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#534AB7" stroke-width="2" stroke-dasharray="8,4"/></svg>Linear trend</span>');
+  if (showSin) lgParts.push('<span style="display:flex;align-items:center;gap:4px"><svg width="20" height="10"><line x1="0" y1="5" x2="20" y2="5" stroke="#1D9E75" stroke-width="2" stroke-dasharray="4,2"/></svg>Linear + sinusoidal</span>');
+  lgDiv.innerHTML = lgParts.join('');
+
+  const noteText = [];
+  if (showReg) noteText.push('Linear trend extrapolated 3 months (marked *). Projection assumes no structural change in spending.');
+  note.textContent = noteText.join(' ');
+
+  const regLabelPlugin = {
+    id: 'regLabel',
+    afterDraw(chart) {
+      const ctx = chart.ctx;
+      const {right, bottom} = chart.chartArea;
+      const pad = 10, lineH = 16;
+      let curY = bottom - 8;
+      function drawBox(lines, titleColor) {
+        const boxW = 300;
+        const boxH = lines.length * lineH + pad * 2;
+        curY -= boxH;
+        const x = right - boxW - 8;
+        ctx.save();
+        ctx.fillStyle = 'rgba(255,255,255,0.93)';
+        ctx.strokeStyle = '#ddd';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.roundRect(x, curY, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
+        lines.forEach((line, i) => {
+          ctx.fillStyle = i===0 ? titleColor : i===1 ? '#333' : '#888';
+          ctx.font = (i===0?'bold ':'') + '11px -apple-system, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(line, x+pad, curY+pad+i*lineH);
+        });
+        ctx.restore();
+        curY -= 6;
+      }
+      if (sinAnnotation) drawBox([sinAnnotation.eq, sinAnnotation.r2, sinAnnotation.period], '#1D9E75');
+      if (regAnnotation) drawBox([regAnnotation.eq, regAnnotation.r2, regAnnotation.perMonth+' avg change'], '#534AB7');
+    }
+  };
+
+  charts['tr'] = new Chart(document.getElementById('tr-c'), {
+    type:'line',
+    data:{labels:extLabels, datasets},
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      layout:{padding:{bottom:8}},
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{ticks:{autoSkip:false,maxRotation:45,font:{size:10}}},
+        y:{ticks:{callback:v=>pfx+v.toFixed(m==='items'?1:2)}}
+      }
+    },
+    plugins:[regLabelPlugin]
+  });
+}
+
+function renderTp() {
+  const store=document.getElementById('tp-s').value;
+  const year=document.getElementById('tp-y').value;
+  const sort=document.getElementById('tp-so').value;
+  let rows=DATA.trips.slice();
+  if (store!=='all') rows=rows.filter(r=>r.Store===store);
+  if (year!=='all') rows=rows.filter(r=>r.Date.startsWith(year));
+  if (sort==='dd') rows.sort((a,b)=>b.Date.localeCompare(a.Date));
+  else if (sort==='da') rows.sort((a,b)=>a.Date.localeCompare(b.Date));
+  else if (sort==='cd') rows.sort((a,b)=>b['Total Cost']-a['Total Cost']);
+  else rows.sort((a,b)=>b.CostPerItem-a.CostPerItem);
+  const wrap=document.getElementById('tp-tbl');
+  if (!rows.length) { wrap.innerHTML='<p style="color:#aaa;font-size:13px">No trips match.</p>'; return; }
+  let html='<table><thead><tr><th>Date</th><th>Store</th><th style="text-align:right">Total</th><th style="text-align:right">Items</th><th style="text-align:right">$/item</th><th>Items over $4</th></tr></thead><tbody>';
+  rows.forEach(r=>{
+    const dot='<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:'+(SC[r.Store]||'#aaa')+';margin-right:4px"></span>';
+    html+='<tr><td style="color:#888">'+r.Date+'</td><td>'+dot+r.Store+'</td><td style="text-align:right;font-weight:500">$'+r['Total Cost'].toFixed(2)+'</td><td style="text-align:right">'+r['Number of Items']+'</td><td style="text-align:right;color:'+(r.CostPerItem>=4?'#D85A30':'inherit')+'">$'+r.CostPerItem.toFixed(2)+'</td><td style="color:#888;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+(r['Items over $4']||'')+'">'+(r['Items over $4']||'—')+'</td></tr>';
+  });
+  wrap.innerHTML=html+'</tbody></table>';
+}
+
+function renderFd() {
+  const view = document.getElementById('fd-view').value;
+  const s1w = document.getElementById('fd-s1-wrap');
+  const s2w = document.getElementById('fd-s2-wrap');
+  s1w.style.display = (view==='store'||view==='compare') ? 'inline-flex' : 'none';
+  s2w.style.display = view==='compare' ? 'inline-flex' : 'none';
+  document.getElementById('fd-cat-checks').style.display = view==='stacked' ? 'flex' : 'none';
+  dc('fd-c');
+  const cats = DATA.food_cats;
+
+  if (view==='overall') {
+    const counts = cats.map(c=>DATA.food_counts[c]||0);
+    charts['fd-c'] = new Chart(document.getElementById('fd-c'), {
+      type:'bar',data:{labels:cats,datasets:[{label:'Trips',data:counts,backgroundColor:'#378ADDbb',borderWidth:0}]},
+      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10}}},y:{ticks:{font:{size:11}}}}}
+    });
+  } else if (view==='store') {
+    const s = document.getElementById('fd-s1').value;
+    const fd = DATA.store_food[s]||{};
+    const sCats = Object.keys(fd).sort((a,b)=>fd[b]-fd[a]);
+    charts['fd-c'] = new Chart(document.getElementById('fd-c'), {
+      type:'bar',data:{labels:sCats,datasets:[{label:'Trips',data:sCats.map(c=>fd[c]),backgroundColor:(SC[s]||'#378ADD')+'bb',borderWidth:0}]},
+      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:10}}},y:{ticks:{font:{size:11}}}}}
+    });
+  } else if (view==='compare') {
+    const s1 = document.getElementById('fd-s1').value;
+    const s2 = document.getElementById('fd-s2').value;
+    const fd1 = DATA.store_food[s1]||{};
+    const fd2 = DATA.store_food[s2]||{};
+    const allCats = [...new Set([...Object.keys(fd1),...Object.keys(fd2)])].sort((a,b)=>((fd1[b]||0)+(fd2[b]||0))-((fd1[a]||0)+(fd2[a]||0)));
+    const maxVal = Math.max(...allCats.map(c=>Math.max(fd1[c]||0,fd2[c]||0)));
+    const stepSize = maxVal <= 10 ? 2 : maxVal <= 30 ? 5 : 10;
+    charts['fd-c'] = new Chart(document.getElementById('fd-c'), {
+      type:'bar',
+      data:{labels:allCats,datasets:[
+        {label:s1,data:allCats.map(c=>fd1[c]||0),backgroundColor:(SC[s1]||'#378ADD')+'bb',borderColor:SC[s1]||'#378ADD',borderWidth:0},
+        {label:s2,data:allCats.map(c=>fd2[c]||0),backgroundColor:(SC[s2]||'#D85A30')+'bb',borderColor:SC[s2]||'#D85A30',borderWidth:0}
+      ]},
+      options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
+        plugins:{
+          legend:{display:true,position:'top',labels:{font:{size:12},boxWidth:12}},
+          tooltip:{callbacks:{label:ctx=>ctx.dataset.label+': '+ctx.raw+' trips'}}
+        },
+        scales:{
+          x:{
+            ticks:{font:{size:10}},
+            grid:{
+              color: ctx => ctx.tick.value % stepSize === 0 ? (ctx.tick.value === 0 ? '#ccc' : '#ddd') : 'transparent',
+              lineWidth: ctx => ctx.tick.value % stepSize === 0 ? (ctx.tick.value === 0 ? 1.5 : 1) : 0
+            }
+          },
+          y:{ticks:{font:{size:11}}}
+        }
+      }
+    });
+  } else if (view==='stacked') {
+    const cbWrap = document.getElementById('fd-cat-checks');
+    const CAT_COLORS = ['#378ADD','#1D9E75','#D85A30','#BA7517','#534AB7','#D4537E','#639922','#888780','#E24B4A','#EF9F27','#7F77DD','#5DCAA5'];
+    if (cbWrap.children.length === 0) {
+      // select/deselect all button
+      const btnRow = document.createElement('div');
+      btnRow.style.cssText = 'width:100%;margin-bottom:6px;display:flex;gap:8px';
+      const btnAll = document.createElement('button');
+      btnAll.textContent = 'Select all';
+      btnAll.style.cssText = 'font-size:11px;padding:3px 10px;border:1px solid #ddd;border-radius:4px;background:#fff;cursor:pointer;color:#555';
+      const btnNone = document.createElement('button');
+      btnNone.textContent = 'Deselect all';
+      btnNone.style.cssText = btnAll.style.cssText;
+      btnAll.onclick = () => { cbWrap.querySelectorAll('input').forEach(cb=>cb.checked=true); renderFd(); };
+      btnNone.onclick = () => { cbWrap.querySelectorAll('input').forEach(cb=>cb.checked=false); renderFd(); };
+      btnRow.appendChild(btnAll);
+      btnRow.appendChild(btnNone);
+      cbWrap.appendChild(btnRow);
+      cats.forEach((c, ci) => {
+        const lbl = document.createElement('label');
+        lbl.className = 'cb-item';
+        const clr = CAT_COLORS[ci%12];
+        const checked = ci < 5 ? 'checked' : '';
+        lbl.innerHTML = '<input type="checkbox" '+checked+' onchange="renderFd()" data-cat="'+c+'"><span style="width:8px;height:8px;border-radius:2px;background:'+clr+';margin:0 4px;display:inline-block"></span>'+c;
+        cbWrap.appendChild(lbl);
+      });
+    }
+    const inputs = cbWrap.querySelectorAll('input[data-cat]');
+    const activeCats = cats.filter((c,ci) => inputs[ci] && inputs[ci].checked);
+    if (activeCats.length === 0) { dc('fd-c'); return; }
+    // y-axis = categories, datasets = one per store
+    const h = Math.max(300, activeCats.length * (STORES.length * 18 + 28) + 80);
+    document.getElementById('fd-c').parentElement.style.height = h + 'px';
+    const storeInlineLabelPlugin = {
+      id:'storeInlineLabels',
+      afterDraw(chart) {
+        const ctx = chart.ctx;
+        const left = chart.chartArea.left;
+        const nDatasets = chart.data.datasets.length;
+        // Draw store name to left of each bar
+        chart.data.datasets.forEach((ds, di) => {
+          const meta = chart.getDatasetMeta(di);
+          if (meta.hidden) return;
+          meta.data.forEach(bar => {
+            ctx.save();
+            ctx.fillStyle = SC[ds.label] || '#444';
+            ctx.font = '10px -apple-system, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(ds.label, left - 6, bar.y);
+            ctx.restore();
+          });
+        });
+        // Draw category name as a header above each group
+        chart.data.labels.forEach((label, li) => {
+          // Find the first dataset's bar for this label index to get y position of group
+          const firstMeta = chart.getDatasetMeta(0);
+          const lastMeta = chart.getDatasetMeta(nDatasets - 1);
+          if (!firstMeta.data[li] || !lastMeta.data[li]) return;
+          const topBar = firstMeta.data[li];
+          const groupTop = topBar.y - topBar.height / 2 - 14;
+          ctx.save();
+          ctx.fillStyle = '#1a1a18';
+          ctx.font = 'bold 11px -apple-system, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, left, groupTop + 6);
+          // draw a subtle line under the label
+          ctx.strokeStyle = '#e0e0de';
+          ctx.lineWidth = 0.5;
+          ctx.beginPath();
+          ctx.moveTo(left, groupTop + 13);
+          ctx.lineTo(chart.chartArea.right, groupTop + 13);
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+    };
+    charts['fd-c'] = new Chart(document.getElementById('fd-c'), {
+      type:'bar',
+      data:{
+        labels:activeCats,
+        datasets:STORES.map(s => ({
+          label:s,
+          data:activeCats.map(c=>(DATA.store_food[s]&&DATA.store_food[s][c])||0),
+          backgroundColor:(SC[s]||'#aaa')+'bb',
+          borderWidth:0
+        }))
+      },
+      options:{
+        indexAxis:'y',
+        responsive:true,maintainAspectRatio:false,
+        layout:{padding:{left:130}},
+        plugins:{
+          legend:{display:false},
+          tooltip:{callbacks:{label:ctx=>ctx.dataset.label+': '+ctx.raw+' trips'}}
+        },
+        scales:{
+          x:{
+            ticks:{font:{size:10}},
+            title:{display:true,text:'Number of trips',font:{size:11},color:'#888'},
+            grid:{color:ctx=>ctx.tick.value%5===0?'#ddd':'transparent',lineWidth:1}
+          },
+          y:{
+            ticks:{display:false},
+            grid:{display:false}
+          }
+        }
+      },
+      plugins:[storeInlineLabelPlugin]
+    });
+  }
+}
+
+function renderO4() {
+  const s=document.getElementById('o4-s').value;
+  const pairs=s==='all'?DATA.over4_top:(DATA.store_over4[s]||[]);
+  const color=s==='all'?'#D85A30':(SC[s]||'#D85A30');
+  dc('o4-c');
+  const o4LabelPlugin = {
+    id: 'o4Labels',
+    afterDatasetsDraw(chart) {
+      const ctx = chart.ctx;
+      const ds = chart.data.datasets[0];
+      const meta = chart.getDatasetMeta(0);
+      ds.data.forEach((val, i) => {
+        const bar = meta.data[i];
+        ctx.save();
+        ctx.fillStyle = '#555';
+        ctx.font = '11px -apple-system, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(val, bar.x + 6, bar.y);
+        ctx.restore();
+      });
+    }
+  };
+  charts['o4-c'] = new Chart(document.getElementById('o4-c'), {
+    type:'bar',
+    data:{labels:pairs.map(p=>p[0]),datasets:[{label:'Mentions',data:pairs.map(p=>p[1]),backgroundColor:color+'bb',borderWidth:0}]},
+    options:{
+      indexAxis:'y',responsive:true,maintainAspectRatio:false,
+      layout:{padding:{right:40}},
+      plugins:{legend:{display:false}},
+      scales:{
+        x:{
+          ticks:{font:{size:10}},
+          title:{display:true,text:'Number of times mentioned',font:{size:11},color:'#888'}
+        },
+        y:{ticks:{font:{size:11}}}
+      }
+    },
+    plugins:[o4LabelPlugin]
+  });
+}
+
+buildStoreCheckboxes();
+renderOv(); renderSt(); renderCpi(); renderTr(); renderTp(); renderFd(); renderO4();
+
+
+// ── CSV upload & rebuild ──────────────────────────────────────────────
+
+const dropZone = document.getElementById('drop-zone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('over'); if (e.dataTransfer.files[0]) loadCSV(e.dataTransfer.files[0]); });
+
+function loadCSV(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const rebuilt = rebuildData(e.target.result);
+      Object.assign(DATA, rebuilt);
+      // reset food category checkboxes so they rebuild with new cats
+      document.getElementById('fd-cat-checks').innerHTML = '';
+      setStatus('Loaded ' + DATA.summary.trips + ' trips from ' + file.name, false);
+      renderOv(); renderSt(); renderCpi(); renderTr(); renderTp(); renderFd(); renderO4();
+    } catch(err) {
+      setStatus('Error: ' + err.message, true);
+      console.error(err);
+    }
+  };
+  reader.readAsText(file);
+}
+
+function setStatus(msg, isErr) {
+  const el = document.getElementById('upload-status');
+  el.textContent = msg;
+  el.className = 'upload-status' + (isErr ? ' err' : '');
+  el.style.display = 'inline';
+}
+
+function parseDate(ts) {
+  ts = ts.trim();
+  // Try M/D/YYYY H:MM:SS or M/D/YYYY
+  let m = ts.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return new Date(+m[3], +m[1]-1, +m[2]);
+  // Try "Day, Mon D" (no year) — assume 2023
+  m = ts.match(/^[A-Za-z]+,\s+([A-Za-z]+)\s+(\d+)$/);
+  if (m) {
+    const months = {Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+    return new Date(2023, months[m[1]], +m[2]);
+  }
+  return null;
+}
+
+function parseCost(s) {
+  return parseFloat((s||'').replace(/[$,]/g,'')) || 0;
+}
+
+function splitFood(s) {
+  const subs = [
+    ['Meat (beef, pork)','__MEAT__'],['Chips & salty snacks','__CHIPS__'],
+    ['Nuts & Trail mix','__NUTS__'],['Bread and Bagels','__BREAD__'],
+    ['Canned Goods','__CANNED__'],['Frozen food','__FROZEN__'],
+    ['Deli meat','__DELI__'],['Household supplies','__HOUSEHOLD__'],
+    ['Granola bars','__GRANOLA__']
+  ];
+  const restore = {};
+  subs.forEach(([orig, tok]) => { s = s.split(orig).join(tok); restore[tok] = orig; });
+  return s.split(',').map(p => {
+    p = p.trim();
+    return restore[p] || normCat(p);
+  }).filter(Boolean);
+}
+
+function normCat(c) {
+  c = c.trim();
+  if (c === 'Vegetables' || c === 'Vegetable') return 'Vegetables';
+  if (c === 'Bread') return 'Bread and Bagels';
+  if (c === 'Nuts') return 'Nuts & Trail mix';
+  return c;
+}
+
+function rebuildData(csvText) {
+  // Parse CSV respecting quoted fields
+  function parseCSVLine(line) {
+    const cols = []; let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') { inQ = !inQ; }
+      else if (ch === ',' && !inQ) { cols.push(cur); cur = ''; }
+      else { cur += ch; }
+    }
+    cols.push(cur);
+    return cols.map(c => c.trim());
+  }
+
+  const lines = csvText.split('\n').filter(l => l.trim());
+  const headers = parseCSVLine(lines[0]);
+  const COL = {
+    ts: headers.indexOf('Timestamp'),
+    store: headers.indexOf('Store'),
+    cost: headers.indexOf('Total Cost'),
+    items: headers.indexOf('Number of Items'),
+    food: headers.indexOf('Type of Food Purchased'),
+    over4: headers.indexOf('Items over $4')
+  };
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = parseCSVLine(lines[i]);
+    if (!cols[COL.ts]) continue;
+    const d = parseDate(cols[COL.ts]);
+    if (!d) continue;
+    const cost = parseCost(cols[COL.cost]);
+    const numItems = parseInt(cols[COL.items]) || 0;
+    if (!cost || !numItems) continue;
+    const ym = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
+    rows.push({
+      Date: d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),
+      Store: cols[COL.store].trim(),
+      'Total Cost': Math.round(cost*100)/100,
+      'Number of Items': numItems,
+      CostPerItem: Math.round(cost/numItems*100)/100,
+      'Items over $4': cols[COL.over4]||'',
+      'Type of Food Purchased': cols[COL.food]||'',
+      ym, year: String(d.getFullYear())
+    });
+  }
+
+  rows.sort((a,b) => a.Date.localeCompare(b.Date));
+
+  const allStores = [...new Set(rows.map(r=>r.Store))];
+  // keep existing color map, add new stores with fallback colors
+  const fallbackColors = ['#378ADD','#1D9E75','#D85A30','#BA7517','#534AB7','#D4537E','#639922','#888780'];
+  allStores.forEach((s,i) => { if (!SC[s]) SC[s] = fallbackColors[i % fallbackColors.length]; });
+
+  const months = [...new Set(rows.map(r=>r.ym))].sort();
+
+  // mstore
+  const mstore = {};
+  allStores.forEach(s => {
+    mstore[s] = months.map(m => {
+      const v = rows.filter(r=>r.Store===s&&r.ym===m).reduce((a,r)=>a+r['Total Cost'],0);
+      return Math.round(v*100)/100;
+    });
+  });
+
+  // mcpi
+  const mcpi = {};
+  allStores.forEach(s => {
+    mcpi[s] = months.map(m => {
+      const sub = rows.filter(r=>r.Store===s&&r.ym===m);
+      if (!sub.length) return null;
+      const sp = sub.reduce((a,r)=>a+r['Total Cost'],0);
+      const it = sub.reduce((a,r)=>a+r['Number of Items'],0);
+      return it ? Math.round(sp/it*1000)/1000 : null;
+    });
+  });
+
+  // magg
+  const magg = {};
+  months.forEach(m => {
+    const sub = rows.filter(r=>r.ym===m);
+    const sp = sub.reduce((a,r)=>a+r['Total Cost'],0);
+    const it = sub.reduce((a,r)=>a+r['Number of Items'],0);
+    magg[m] = { cpi: Math.round(sp/it*1000)/1000, spend: Math.round(sp/sub.length*100)/100, items: Math.round(it/sub.length*10)/10 };
+  });
+
+  // bstore
+  const bstore = allStores.map(s => {
+    const sub = rows.filter(r=>r.Store===s);
+    const sp = sub.reduce((a,r)=>a+r['Total Cost'],0);
+    const it = sub.reduce((a,r)=>a+r['Number of Items'],0);
+    return { Store:s, spend:Math.round(sp*100)/100, trips:sub.length, items:it, cpi:Math.round(sp/it*100)/100, at:Math.round(sp/sub.length*100)/100 };
+  }).sort((a,b)=>b.spend-a.spend);
+
+  // byear
+  const years = [...new Set(rows.map(r=>r.year))];
+  const byear = {};
+  years.forEach(y => {
+    const sub = rows.filter(r=>r.year===y);
+    const sp = sub.reduce((a,r)=>a+r['Total Cost'],0);
+    const it = sub.reduce((a,r)=>a+r['Number of Items'],0);
+    byear[y] = { spend:Math.round(sp*100)/100, trips:sub.length, items:it, cpi:Math.round(sp/it*100)/100, at:Math.round(sp/sub.length*100)/100 };
+  });
+
+  // store_cpi_by_year
+  const store_cpi_by_year = { all:{} };
+  years.forEach(y => store_cpi_by_year[y] = {});
+  allStores.forEach(s => {
+    const sub = rows.filter(r=>r.Store===s);
+    const sp = sub.reduce((a,r)=>a+r['Total Cost'],0);
+    const it = sub.reduce((a,r)=>a+r['Number of Items'],0);
+    if (sub.length) store_cpi_by_year['all'][s] = { cpi:Math.round(sp/it*100)/100, trips:sub.length, items:it, spend:Math.round(sp*100)/100 };
+    years.forEach(y => {
+      const ys = rows.filter(r=>r.Store===s&&r.year===y);
+      if (!ys.length) return;
+      const ysp = ys.reduce((a,r)=>a+r['Total Cost'],0);
+      const yit = ys.reduce((a,r)=>a+r['Number of Items'],0);
+      store_cpi_by_year[y][s] = { cpi:Math.round(ysp/yit*100)/100, trips:ys.length, items:yit, spend:Math.round(ysp*100)/100 };
+    });
+  });
+
+  // pie
+  const pie = {};
+  bstore.forEach(b => pie[b.Store] = b.spend);
+
+  // food types
+  const foodCounter = {}, storeFood = {};
+  allStores.forEach(s => storeFood[s] = {});
+  rows.forEach(r => {
+    const txt = r['Type of Food Purchased'].trim();
+    if (!txt) return;
+    splitFood(txt).forEach(c => {
+      foodCounter[c] = (foodCounter[c]||0) + 1;
+      if (!storeFood[r.Store]) storeFood[r.Store] = {};
+      storeFood[r.Store][c] = (storeFood[r.Store][c]||0) + 1;
+    });
+  });
+  const food_cats = Object.entries(foodCounter).sort((a,b)=>b[1]-a[1]).slice(0,20).map(e=>e[0]);
+
+  // items over $4
+  const over4All = [], storeOver4 = {};
+  allStores.forEach(s => storeOver4[s] = []);
+  rows.forEach(r => {
+    const txt = (r['Items over $4']||'').trim();
+    if (!txt || txt === 'nan') return;
+    const items = txt.split(',').map(i=>i.trim().toLowerCase()).filter(i=>i.length>=3&&!/^[\d\s$\.]+$/.test(i));
+    over4All.push(...items);
+    if (storeOver4[r.Store]) storeOver4[r.Store].push(...items);
+  });
+  function topN(arr, n) {
+    const c = {};
+    arr.forEach(x => c[x]=(c[x]||0)+1);
+    return Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,n).map(e=>[e[0],e[1]]);
+  }
+
+  // summary
+  const totalSpend = rows.reduce((a,r)=>a+r['Total Cost'],0);
+  const totalItems = rows.reduce((a,r)=>a+r['Number of Items'],0);
+
+  return {
+    trips: rows,
+    months, mstore, mcpi, magg,
+    bstore, byear, store_cpi_by_year,
+    sc: SC, stores: allStores, pie,
+    food_cats, food_counts: foodCounter,
+    store_food: storeFood,
+    over4_top: topN(over4All, 30),
+    store_over4: Object.fromEntries(allStores.map(s=>[s, topN(storeOver4[s]||[], 10)])),
+    summary: {
+      spend: Math.round(totalSpend*100)/100,
+      trips: rows.length, items: totalItems,
+      cpi: Math.round(totalSpend/totalItems*100)/100,
+      at: Math.round(totalSpend/rows.length*100)/100
+    }
+  };
+}
+
+</script>
+</body>
+</html>
